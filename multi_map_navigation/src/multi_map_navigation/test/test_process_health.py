@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 import threading
+import time
 
 import pytest
 from std_msgs.msg import String
@@ -143,6 +144,19 @@ def test_probe_requires_child_process_and_ros_nodes(manager):
     assert not healthy
     assert reason == 'missing ROS nodes: /controller_server'
     assert not immediate
+
+
+def test_liosam_external_guard_recognizes_frontend_processes():
+    frontend_command = '/opt/example/lib/lio_sam/lio_sam_frontend'
+    container_command = (
+        '/opt/ros/humble/lib/rclcpp_components/component_container_mt '
+        '--ros-args -r __node:=lio_sam_frontend_container'
+    )
+
+    assert ProcessManagerNode._command_matches_process(
+        'liosam', frontend_command)
+    assert ProcessManagerNode._command_matches_process(
+        'liosam', container_command)
 
 
 def test_nav2_waits_for_liosam_scan_stability(manager):
@@ -858,6 +872,69 @@ def test_navigation_fault_cancels_goal_stops_robot_and_starts_cleanup(monkeypatc
     navigation.process_fault_callback(fault)
     assert navigation.current_goal_handle.cancel_count == 1
     assert len(navigation.emergency_cmd_vel_pub.messages) == 3
+
+
+def test_localization_degraded_latches_motion_without_killing_stack():
+    navigation = NavigationManager.__new__(NavigationManager)
+    navigation.state_lock = threading.RLock()
+    navigation.is_navigating = True
+    navigation.is_map_switching = False
+    navigation.pending_replan_endpoints = object()
+    navigation.waypoint_list = [object()]
+    navigation.current_waypoint_index = 1
+    navigation._navigation_generation = 7
+    navigation._active_goal_token = 11
+    navigation._localization_motion_inhibited = False
+    navigation._localization_release_pending = False
+    goal_handle = FakeGoalHandle()
+    navigation.current_goal_handle = goal_handle
+    navigation.emergency_cmd_vel_pub = FakeTwistPublisher()
+    navigation.get_logger = lambda: FakeLogger()
+    navigation._reset_stack_recovery = lambda: None
+    docking_stops = []
+    navigation.stop_docking_for_fault = lambda: docking_stops.append(True)
+    robot_states = []
+    navigation.publish_robot_state = robot_states.append
+
+    status = String()
+    status.data = 'DEGRADED: correction target step exceeds guard'
+    navigation.map_odom_status_callback(status)
+
+    assert navigation._localization_motion_inhibited
+    assert not navigation.is_navigating
+    assert navigation.current_goal_handle is None
+    assert navigation.waypoint_list is None
+    assert goal_handle.cancel_count == 1
+    assert docking_stops == [True]
+    assert robot_states == ['fault']
+    assert len(navigation.emergency_cmd_vel_pub.messages) == 3
+
+
+def test_localization_active_only_releases_after_fresh_stopped_status():
+    navigation = NavigationManager.__new__(NavigationManager)
+    navigation.state_lock = threading.RLock()
+    navigation._localization_motion_inhibited = True
+    navigation._localization_release_pending = False
+    navigation._vehicle_speed_mps = 0.2
+    navigation._vehicle_status_received_monotonic = time.monotonic()
+    navigation.get_logger = lambda: FakeLogger()
+    robot_states = []
+    navigation.publish_robot_state = robot_states.append
+
+    status = String()
+    status.data = 'ACTIVE: stationary relocalization accepted'
+    navigation.map_odom_status_callback(status)
+
+    assert navigation._localization_motion_inhibited
+    assert navigation._localization_release_pending
+
+    navigation._vehicle_speed_mps = 0.0
+    navigation._vehicle_status_received_monotonic = time.monotonic()
+    navigation.map_odom_status_callback(status)
+
+    assert not navigation._localization_motion_inhibited
+    assert not navigation._localization_release_pending
+    assert robot_states == ['idle']
 
 
 def test_map_to_odom_wait_stops_immediately_after_stack_fault():

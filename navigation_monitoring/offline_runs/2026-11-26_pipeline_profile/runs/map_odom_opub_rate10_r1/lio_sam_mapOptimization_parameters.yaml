@@ -1,0 +1,107 @@
+/lio_sam_mapOptimization:
+  ros__parameters:
+    Horizon_SCAN: 1800
+    N_SCAN: 32
+    baselinkFrame: base_link
+    downsampleRate: 1
+    edgeFeatureMinValidNum: 10
+    edgeThreshold: 0.5
+    enablePipelineTiming: true
+    extrinsicRPY:
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    extrinsicRot:
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+    extrinsicTrans:
+    - 0.0
+    - 0.0
+    - -0.11
+    globalMapVisualizationLeafSize: 1.0
+    globalMapVisualizationPoseDensity: 10.0
+    globalMapVisualizationSearchRadius: 1000.0
+    gpsCovThreshold: 10.0
+    gpsTopic: /odometry/gpsz
+    historyKeyframeFitnessScore: 0.3
+    historyKeyframeSearchNum: 25
+    historyKeyframeSearchRadius: 15.0
+    historyKeyframeSearchTimeDiff: 60.0
+    imuAccBiasN: 0.0002
+    imuAccNoise: 0.01
+    imuGravity: 9.80511
+    imuGyrBiasN: 1.0e-05
+    imuGyrNoise: 0.001
+    imuRPYWeight: 0.07
+    imuTopic: /imu
+    lidarFrame: rslidar
+    lidarMaxRange: 150.0
+    lidarMinRange: 1.0
+    loopClosureEnableFlag: false
+    loopClosureFrequency: 1.0
+    loopClosureMaxCorrespondenceDistance: 2.0
+    loopClosureMinOverlap: 0.55
+    mapFrame: map
+    mappingCornerLeafSize: 0.2
+    mappingFrame: lio_map
+    mappingProcessInterval: 0.05
+    mappingSurfLeafSize: 0.4
+    numberOfCores: 4
+    odomTopic: /odom
+    odometryFrame: odom
+    odometrySurfLeafSize: 0.4
+    pointCloudTopic: /rslidar_Pointcloud2
+    poseCovThreshold: 25.0
+    qos_overrides:
+      /clock:
+        subscription:
+          depth: 1
+          durability: volatile
+          history: keep_last
+          reliability: best_effort
+      /parameter_events:
+        publisher:
+          depth: 1000
+          durability: volatile
+          history: keep_last
+          reliability: reliable
+    rotation_tollerance: 0.1
+    savePCD: false
+    savePCDDirectory: /workspace/Car_jetson/slam/src/pcd_global/test/
+    scanPredictionGraceSec: 0.5
+    scanPredictionHardLimitSec: 1.0
+    scanRejectFaultMinCount: 3
+    scanToMapEnableNoImprovementExit: true
+    scanToMapMaxCorrectionRotation: 0.087266463
+    scanToMapMaxCorrectionTranslation: 0.3
+    scanToMapMaxIterations: 12
+    scanToMapMinRelativeImprovement: 0.001
+    scanToMapNoImprovementLimit: 2
+    scanToMapTimeBudgetMs: 75.0
+    sensor: velodyne
+    surfFeatureMinValidNum: 100
+    surfThreshold: 0.05
+    surroundingKeyframeDensity: 2.0
+    surroundingKeyframeSearchRadius: 80.0
+    surroundingKeyframeSize: 50
+    surroundingkeyframeAddingAngleThreshold: 0.1
+    surroundingkeyframeAddingDistThreshold: 0.5
+    useGpsElevation: false
+    useGpsFactor: false
+    useImuHeadingInitialization: false
+    use_sim_time: true
+    z_tollerance: 0.1
+

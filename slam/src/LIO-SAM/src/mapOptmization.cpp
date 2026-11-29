@@ -1,8 +1,15 @@
 #include "utility.hpp"
+#include "scan_optimization_state.hpp"
+#include "frontend_factories.hpp"
 #include "lio_sam/msg/cloud_info.hpp"
 #include "lio_sam/srv/save_map.hpp"
+#include <rclcpp_components/node_factory_template.hpp>
 #include <multi_map_navigation_msgs/msg/lio_correction_event.hpp>
 #include <std_msgs/msg/string.hpp>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <sstream>
@@ -79,6 +86,8 @@ public:
     rclcpp::Publisher<multi_map_navigation_msgs::msg::LioCorrectionEvent>::SharedPtr
         pubRawCorrectionEvent;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubLocalizationFault;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubPipelineTiming;
+    bool enablePipelineTiming = false;
 
     rclcpp::Service<lio_sam::srv::SaveMap>::SharedPtr srvSaveMap;
     rclcpp::Subscription<lio_sam::msg::CloudInfo>::SharedPtr subCloud;
@@ -138,7 +147,7 @@ public:
     std::mutex diagnosticMutex;
 
     bool isDegenerate = false;
-    Eigen::Matrix<float, 6, 6> matP;
+    cv::Mat matP;
 
     int laserCloudCornerFromMapDSNum = 0;
     int laserCloudSurfFromMapDSNum = 0;
@@ -183,11 +192,53 @@ public:
     geometry_msgs::msg::Pose lastIncrementalPose;
     std::string lioInstanceId;
     uint64_t lioGeneration = 0;
-    int scanOptimizationIterations = 0;
-    double scanOptimizationScore = std::numeric_limits<double>::quiet_NaN();
+    static constexpr int kMinimumScanCorrespondences = 50;
+
+    enum class LmStepStatus
+    {
+        CONTINUE,
+        CONVERGED,
+        INSUFFICIENT,
+        NUMERIC_FAILURE,
+    };
+
+    lio_sam::ScanOptimizationResult scanOptimizationResult;
     int consecutiveScanRejects = 0;
     int consecutiveDegenerateScans = 0;
+    double scanPredictionOnlyStartTime = -1.0;
+    int scanRejectFaultMinCount = 3;
+    double scanPredictionGraceSec = 0.5;
+    double scanPredictionHardLimitSec = 1.0;
+    double scanToMapTimeBudgetMs = 75.0;
+    int scanToMapMaxIterations = 12;
+    int scanToMapNoImprovementLimit = 2;
+    double scanToMapMinRelativeImprovement = 0.001;
+    bool scanToMapEnableNoImprovementExit = true;
+    struct IterationDiagnostic
+    {
+        int iteration;
+        int correspondences;
+        double meanAbs;
+        double meanSquared;
+        double translationStep;
+        double rotationStep;
+        int stallCount;
+        bool degenerate;
+    };
+    std::vector<IterationDiagnostic> iterationDiagnostics;
+    double lastTranslationStep = 0.0;
+    double lastRotationStep = 0.0;
     bool scanFaultLatched = false;
+    bool intraProcessEnabled = false;
+    std::atomic<uint64_t> receivedCloudInfoCount{0};
+    std::atomic<uint64_t> processedCloudInfoCount{0};
+    std::atomic<uint64_t> throttledCloudInfoCount{0};
+    double lastCloudProcessingTime = -1.0;
+    std::atomic<bool> backgroundThreadsRunning{false};
+    std::mutex backgroundWaitMutex;
+    std::condition_variable backgroundWaitCondition;
+    std::thread loopClosureWorker;
+    std::thread globalMapWorker;
 
     struct GpsCandidate
     {
@@ -205,6 +256,39 @@ public:
 
     mapOptimization(const rclcpp::NodeOptions & options) : ParamServer("lio_sam_mapOptimization", options)
     {
+        declare_parameter("enablePipelineTiming", false);
+        get_parameter("enablePipelineTiming", enablePipelineTiming);
+        intraProcessEnabled = options.use_intra_process_comms();
+        declare_parameter("scanRejectFaultMinCount", 3);
+        get_parameter("scanRejectFaultMinCount", scanRejectFaultMinCount);
+        declare_parameter("scanPredictionGraceSec", 0.5);
+        get_parameter("scanPredictionGraceSec", scanPredictionGraceSec);
+        declare_parameter("scanPredictionHardLimitSec", 1.0);
+        get_parameter("scanPredictionHardLimitSec", scanPredictionHardLimitSec);
+        declare_parameter("scanToMapTimeBudgetMs", 75.0);
+        get_parameter("scanToMapTimeBudgetMs", scanToMapTimeBudgetMs);
+        declare_parameter("scanToMapMaxIterations", 12);
+        get_parameter("scanToMapMaxIterations", scanToMapMaxIterations);
+        declare_parameter("scanToMapNoImprovementLimit", 2);
+        get_parameter(
+            "scanToMapNoImprovementLimit", scanToMapNoImprovementLimit);
+        declare_parameter("scanToMapMinRelativeImprovement", 0.001);
+        get_parameter(
+            "scanToMapMinRelativeImprovement",
+            scanToMapMinRelativeImprovement);
+        declare_parameter("scanToMapEnableNoImprovementExit", true);
+        get_parameter(
+            "scanToMapEnableNoImprovementExit", scanToMapEnableNoImprovementExit);
+        scanRejectFaultMinCount = std::max(1, scanRejectFaultMinCount);
+        scanPredictionGraceSec = std::max(0.0, scanPredictionGraceSec);
+        scanPredictionHardLimitSec = std::max(
+            scanPredictionGraceSec, scanPredictionHardLimitSec);
+        scanToMapTimeBudgetMs = std::max(1.0, scanToMapTimeBudgetMs);
+        scanToMapMaxIterations = std::max(1, scanToMapMaxIterations);
+        scanToMapNoImprovementLimit = std::max(
+            1, scanToMapNoImprovementLimit);
+        scanToMapMinRelativeImprovement = std::min(
+            1.0, std::max(0.0, scanToMapMinRelativeImprovement));
         ISAM2Params parameters;
         parameters.relinearizeThreshold = 0.1;
         parameters.relinearizeSkip = 1;
@@ -219,6 +303,8 @@ public:
                 "lio_sam/mapping/correction_event", rclcpp::QoS(100).reliable());
         pubLocalizationFault = create_publisher<std_msgs::msg::String>(
             "lio_sam/localization_fault", rclcpp::QoS(10).reliable());
+        pubPipelineTiming = create_publisher<std_msgs::msg::String>(
+            "lio_sam/pipeline_timing", rclcpp::QoS(1000).reliable());
         pubPath = create_publisher<nav_msgs::msg::Path>("lio_sam/mapping/path", 1);
 
         const char * instanceId = std::getenv("LIO_SAM_INSTANCE_ID");
@@ -240,7 +326,7 @@ public:
         }
 
         subCloud = create_subscription<lio_sam::msg::CloudInfo>(
-            "lio_sam/feature/cloud_info", qos,
+            "lio_sam/feature/cloud_info", qos_cloud_info,
             std::bind(&mapOptimization::laserCloudInfoHandler, this, std::placeholders::_1)); // 订阅点云特征（角、边点云）
         subGPS = create_subscription<nav_msgs::msg::Odometry>(
             gpsTopic, 200,
@@ -324,6 +410,28 @@ public:
         
         allocateMemory();
         lastIncrementalPose.orientation.w = 1.0;
+        backgroundThreadsRunning.store(true);
+        if (loopClosureEnableFlag)
+        {
+            loopClosureWorker = std::thread(
+                &mapOptimization::loopClosureThread, this);
+        }
+        globalMapWorker = std::thread(
+            &mapOptimization::visualizeGlobalMapThread, this);
+        RCLCPP_INFO(
+            get_logger(), "Map Optimization Started (intra_process=%s)",
+            intraProcessEnabled ? "true" : "false");
+    }
+
+    ~mapOptimization() override
+    {
+        backgroundThreadsRunning.store(false);
+        backgroundWaitCondition.notify_all();
+        if (loopClosureWorker.joinable())
+            loopClosureWorker.join();
+        if (globalMapWorker.joinable())
+            globalMapWorker.join();
+        delete isam;
     }
 
     void allocateMemory()
@@ -366,7 +474,7 @@ public:
             transformTobeMapped[i] = 0;
         }
 
-        matP.setZero();
+        matP = cv::Mat(6, 6, CV_32F, cv::Scalar::all(0));
     }
 
     geometry_msgs::msg::Pose affineToPose(const Eigen::Affine3f & affine) const
@@ -394,6 +502,136 @@ public:
     static double normalizeAngle(double angle)
     {
         return std::atan2(std::sin(angle), std::cos(angle));
+    }
+
+    static int64_t steadyNowNanoseconds()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void publishMapPipelineTiming(
+        const builtin_interfaces::msg::Time & stamp,
+        int64_t callbackEnterNs,
+        int64_t decodeEndNs,
+        int64_t lockAcquiredNs,
+        int64_t initialGuessEndNs,
+        int64_t surroundingMapEndNs,
+        int64_t downsampleEndNs,
+        int64_t scanOptimizationEndNs,
+        int64_t graphEndNs,
+        int64_t publishEndNs)
+    {
+        if (!enablePipelineTiming)
+            return;
+        const int64_t stampNs =
+            static_cast<int64_t>(stamp.sec) * 1000000000LL + stamp.nanosec;
+        std::ostringstream stream;
+        stream << "{\"stage\":\"map_summary\",\"stamp_ns\":" << stampNs
+               << ",\"steady_ns\":" << publishEndNs
+               << ",\"ros_now_ns\":" << now().nanoseconds()
+               << ",\"intra_process\":"
+               << (intraProcessEnabled ? "true" : "false")
+               << ",\"received_total\":"
+               << receivedCloudInfoCount.load()
+               << ",\"processed_total\":"
+               << processedCloudInfoCount.load()
+               << ",\"throttled_total\":"
+               << throttledCloudInfoCount.load()
+               << ",\"callback_enter_ns\":" << callbackEnterNs
+               << ",\"scan_optimization_end_ns\":"
+               << scanOptimizationEndNs
+               << ",\"graph_end_ns\":" << graphEndNs
+               << ",\"publish_end_ns\":" << publishEndNs
+               << ",\"callback_to_scan_ms\":"
+               << (scanOptimizationEndNs - callbackEnterNs) * 1e-6
+               << ",\"decode_ms\":"
+               << (decodeEndNs - callbackEnterNs) * 1e-6
+               << ",\"lock_wait_ms\":"
+               << (lockAcquiredNs - decodeEndNs) * 1e-6
+               << ",\"initial_guess_ms\":"
+               << (initialGuessEndNs - lockAcquiredNs) * 1e-6
+               << ",\"surrounding_map_ms\":"
+               << (surroundingMapEndNs - initialGuessEndNs) * 1e-6
+               << ",\"downsample_ms\":"
+               << (downsampleEndNs - surroundingMapEndNs) * 1e-6
+               << ",\"scan_optimization_ms\":"
+               << (scanOptimizationEndNs - downsampleEndNs) * 1e-6
+               << ",\"scan_to_graph_ms\":"
+               << (graphEndNs - scanOptimizationEndNs) * 1e-6
+               << ",\"callback_total_ms\":"
+               << (publishEndNs - callbackEnterNs) * 1e-6
+               << ",\"timing_scope\":\"through_odometry_before_frames\""
+               << ",\"corner_features\":" << laserCloudCornerLastDSNum
+               << ",\"surface_features\":" << laserCloudSurfLastDSNum
+               << ",\"selected_features\":"
+               << scanOptimizationResult.selected_features
+               << ",\"iterations\":" << scanOptimizationResult.iterations
+               << ",\"scan_status\":\""
+               << lio_sam::scanOptimizationStatusName(
+                      scanOptimizationResult.status)
+               << "\""
+               << ",\"mean_abs_residual\":";
+        if (std::isfinite(scanOptimizationResult.mean_abs_residual))
+            stream << scanOptimizationResult.mean_abs_residual;
+        else
+            stream << "null";
+        stream
+               << ",\"optimization_elapsed_ms\":"
+               << scanOptimizationResult.elapsed_ms
+               << ",\"no_improvement_iterations\":"
+               << scanOptimizationResult.no_improvement_iterations
+               << ",\"no_improvement_exit_enabled\":"
+               << (scanToMapEnableNoImprovementExit ? "true" : "false")
+               << ",\"odom_available\":"
+               << (cloudInfo.odom_available ? "true" : "false")
+               << ",\"keyframe_count\":" << cloudKeyPoses3D->size()
+               << ",\"iteration_trace\":[";
+        bool first = true;
+        for (const auto & entry : iterationDiagnostics)
+        {
+            if (!first) stream << ",";
+            first = false;
+            stream << "{\"iteration\":" << entry.iteration
+                   << ",\"correspondences\":" << entry.correspondences
+                   << ",\"mean_abs_weighted_residual_before_step\":" << entry.meanAbs
+                   << ",\"mean_squared_weighted_residual_before_step\":" << entry.meanSquared
+                   << ",\"translation_step_m\":" << entry.translationStep
+                   << ",\"rotation_step_deg\":" << entry.rotationStep
+                   << ",\"stall_count\":" << entry.stallCount
+                   << ",\"degenerate\":" << (entry.degenerate ? "true" : "false")
+                   << "}";
+        }
+        stream << "]}";
+        std_msgs::msg::String message;
+        message.data = stream.str();
+        pubPipelineTiming->publish(message);
+    }
+
+    void publishMapInputEvent(
+        const builtin_interfaces::msg::Time & stamp,
+        const char * reason)
+    {
+        if (!enablePipelineTiming)
+            return;
+        const int64_t stampNs =
+            static_cast<int64_t>(stamp.sec) * 1000000000LL + stamp.nanosec;
+        std::ostringstream stream;
+        stream << "{\"stage\":\"map_input_event\",\"stamp_ns\":"
+               << stampNs
+               << ",\"steady_ns\":" << steadyNowNanoseconds()
+               << ",\"reason\":\"" << reason << "\""
+               << ",\"intra_process\":"
+               << (intraProcessEnabled ? "true" : "false")
+               << ",\"received_total\":"
+               << receivedCloudInfoCount.load()
+               << ",\"processed_total\":"
+               << processedCloudInfoCount.load()
+               << ",\"throttled_total\":"
+               << throttledCloudInfoCount.load() << "}";
+        std_msgs::msg::String message;
+        message.data = stream.str();
+        pubPipelineTiming->publish(message);
     }
 
     void publishRawCorrectionDiagnostic(
@@ -444,6 +682,8 @@ public:
     // 接收到点云特征图后，自动执行回调
     void laserCloudInfoHandler(const lio_sam::msg::CloudInfo::SharedPtr msgIn)
     {
+        ++receivedCloudInfoCount;
+        const int64_t callbackEnterNs = steadyNowNanoseconds();
         // 提取时间戳 extract time stamp
         timeLaserInfoStamp = msgIn->header.stamp;
         timeLaserInfoCur = stamp2Sec(msgIn->header.stamp);
@@ -452,13 +692,19 @@ public:
         cloudInfo = *msgIn;
         pcl::fromROSMsg(msgIn->cloud_corner,  *laserCloudCornerLast);
         pcl::fromROSMsg(msgIn->cloud_surface, *laserCloudSurfLast);
+        const int64_t decodeEndNs = steadyNowNanoseconds();
 
         std::lock_guard<std::mutex> lock(mtx);
+        const int64_t lockAcquiredNs = steadyNowNanoseconds();
 
-        static double timeLastProcessing = -1;
-        if (timeLaserInfoCur - timeLastProcessing >= mappingProcessInterval)
+        if (timeLaserInfoCur - lastCloudProcessingTime < mappingProcessInterval)
         {
-            timeLastProcessing = timeLaserInfoCur;
+            ++throttledCloudInfoCount;
+            publishMapInputEvent(msgIn->header.stamp, "MAPPING_INTERVAL");
+            return;
+        }
+        lastCloudProcessingTime = timeLaserInfoCur;
+        {
 
             // 当前帧位姿初始化
             /*
@@ -466,6 +712,7 @@ public:
                 2.后续帧，用Imu里程计计算两帧之间的增量位姿变换，作用于前一帧的位姿，得到当前位姿
             */
             updateInitialGuess();
+            const int64_t initialGuessEndNs = steadyNowNanoseconds();
             const geometry_msgs::msg::Pose scanPredictedPose =
                 affineToPose(trans2Affine3f(transformTobeMapped));
             const Eigen::Affine3f scanPredictedAffine =
@@ -473,34 +720,44 @@ public:
 
             // 提取局部角点、平面点云集合，加入局部map
             extractSurroundingKeyFrames();
+            const int64_t surroundingMapEndNs = steadyNowNanoseconds();
 
             // 降采样
             downsampleCurrentScan();
+            const int64_t downsampleEndNs = steadyNowNanoseconds();
 
             // 优化当前帧的位姿
             scan2MapOptimization();
+            const int64_t scanOptimizationEndNs = steadyNowNanoseconds();
 
             const Eigen::Affine3f scanAttemptedAffine =
                 trans2Affine3f(transformTobeMapped);
-            const Eigen::Affine3f scanCorrection =
-                scanPredictedAffine.inverse() * scanAttemptedAffine;
-            const double scanCorrectionTranslation =
-                scanCorrection.translation().norm();
-            const double scanCorrectionRotation = Eigen::AngleAxisf(
-                scanCorrection.rotation()).angle();
-            const bool scanHadFeatures =
-                scanOptimizationIterations > 0 &&
-                laserCloudCornerLastDSNum > edgeFeatureMinValidNum &&
-                laserCloudSurfLastDSNum > surfFeatureMinValidNum;
-            const bool scanCorrectionFinite =
-                std::isfinite(scanCorrectionTranslation) &&
-                std::isfinite(scanCorrectionRotation) &&
-                scanAttemptedAffine.matrix().allFinite();
+            double scanCorrectionTranslation =
+                std::numeric_limits<double>::quiet_NaN();
+            double scanCorrectionRotation =
+                std::numeric_limits<double>::quiet_NaN();
+            bool scanCorrectionFinite = false;
+            if (scanPredictedAffine.matrix().allFinite() &&
+                scanAttemptedAffine.matrix().allFinite())
+            {
+                const Eigen::Affine3f scanCorrection =
+                    scanPredictedAffine.inverse() * scanAttemptedAffine;
+                scanCorrectionTranslation = scanCorrection.translation().norm();
+                scanCorrectionRotation = Eigen::AngleAxisf(
+                    scanCorrection.rotation()).angle();
+                scanCorrectionFinite =
+                    std::isfinite(scanCorrectionTranslation) &&
+                    std::isfinite(scanCorrectionRotation) &&
+                    scanCorrection.matrix().allFinite();
+            }
             const bool scanCorrectionWithinGate = scanCorrectionFinite &&
                 scanCorrectionTranslation <= scanToMapMaxCorrectionTranslation &&
                 scanCorrectionRotation <= scanToMapMaxCorrectionRotation;
-            const bool scanAccepted = scanHadFeatures && scanCorrectionWithinGate;
-            if (scanHadFeatures && !scanCorrectionWithinGate)
+            const lio_sam::ScanAcceptanceDecision scanDecision =
+                lio_sam::evaluateScanAcceptance(
+                    scanOptimizationResult, kMinimumScanCorrespondences,
+                    scanCorrectionFinite, scanCorrectionWithinGate);
+            if (!scanDecision.accepted)
             {
                 pcl::getTranslationAndEulerAngles(
                     scanPredictedAffine,
@@ -514,17 +771,27 @@ public:
                 multi_map_navigation_msgs::msg::LioCorrectionEvent::SOURCE_SCAN_TO_MAP;
             scanDiagnostic.predicted = scanPredictedPose;
             scanDiagnostic.optimized = affineToPose(scanAttemptedAffine);
-            scanDiagnostic.sourceScore = scanOptimizationScore;
+            scanDiagnostic.sourceScore =
+                scanOptimizationResult.mean_abs_residual;
             scanDiagnostic.degenerate = isDegenerate;
-            scanDiagnostic.accepted = scanAccepted;
+            scanDiagnostic.accepted = scanDecision.accepted;
             std::ostringstream scanReason;
-            scanReason << (scanDiagnostic.accepted ? "scan-to-map optimized" :
-                           (scanHadFeatures ? "scan-to-map correction rejected" :
-                            "scan-to-map skipped"))
+            scanReason << "scan-to-map status="
+                       << lio_sam::scanOptimizationStatusName(
+                              scanOptimizationResult.status)
+                       << "; accepted=" << scanDiagnostic.accepted
                        << "; corner_features=" << laserCloudCornerLastDSNum
                        << "; surface_features=" << laserCloudSurfLastDSNum
-                       << "; selected_features=" << laserCloudOri->size()
-                       << "; iterations=" << scanOptimizationIterations
+                       << "; selected_features="
+                       << scanOptimizationResult.selected_features
+                       << "; iterations="
+                       << scanOptimizationResult.iterations
+                       << "; mean_abs_residual="
+                       << scanOptimizationResult.mean_abs_residual
+                       << "; optimization_elapsed_ms="
+                       << scanOptimizationResult.elapsed_ms
+                       << "; no_improvement_iterations="
+                       << scanOptimizationResult.no_improvement_iterations
                        << "; correction_translation="
                        << scanCorrectionTranslation
                        << "; correction_rotation=" << scanCorrectionRotation
@@ -535,40 +802,87 @@ public:
             scanDiagnostic.reason = scanReason.str();
             pendingCorrectionDiagnostics.push_back(scanDiagnostic);
 
-            consecutiveScanRejects = scanDiagnostic.accepted ? 0 :
-                consecutiveScanRejects + 1;
-            consecutiveDegenerateScans = scanDiagnostic.degenerate ?
+            double predictionOnlyDuration = 0.0;
+            if (!scanDecision.counts_as_rejection)
+            {
+                consecutiveScanRejects = 0;
+                scanPredictionOnlyStartTime = -1.0;
+            }
+            else
+            {
+                ++consecutiveScanRejects;
+                if (scanPredictionOnlyStartTime < 0.0)
+                    scanPredictionOnlyStartTime = timeLaserInfoCur;
+                predictionOnlyDuration = std::max(
+                    0.0, timeLaserInfoCur - scanPredictionOnlyStartTime);
+            }
+            consecutiveDegenerateScans =
+                scanDecision.accepted && scanDiagnostic.degenerate ?
                 consecutiveDegenerateScans + 1 : 0;
-            if (!scanFaultLatched &&
-                (consecutiveScanRejects >= 3 ||
-                 consecutiveDegenerateScans >= 3))
+            const bool rejectionFault =
+                scanDecision.counts_as_rejection &&
+                ((consecutiveScanRejects >= scanRejectFaultMinCount &&
+                  predictionOnlyDuration >= scanPredictionGraceSec) ||
+                 predictionOnlyDuration >= scanPredictionHardLimitSec);
+            const bool degeneracyFault = consecutiveDegenerateScans >= 3;
+            if (!scanFaultLatched && (rejectionFault || degeneracyFault))
             {
                 scanFaultLatched = true;
                 std_msgs::msg::String fault;
                 fault.data =
                     "LIO_SCAN_TO_MAP_UNRELIABLE: consecutive_rejects=" +
                     std::to_string(consecutiveScanRejects) +
+                    "; prediction_only_sec=" +
+                    std::to_string(predictionOnlyDuration) +
                     "; consecutive_degenerate=" +
                     std::to_string(consecutiveDegenerateScans);
                 pubLocalizationFault->publish(fault);
                 RCLCPP_ERROR(get_logger(), "%s", fault.data.c_str());
             }
 
-            // 设置当前帧为关键帧，并执行因子图优化
-            saveKeyFramesAndFactor();
-
-            // 更新因子图
-            correctPoses();
+            // BOOTSTRAP initializes the graph. Every other invalid result stays
+            // prediction-only and must not write a normal scan factor/keyframe.
+            if (scanDecision.commit_keyframe && saveKeyFramesAndFactor())
+                correctPoses();
+            const int64_t graphEndNs = steadyNowNanoseconds();
 
             // The IMU consumes the scan increment, excluding rejected matches
             // and pose changes from the keyframe graph.
-            publishOdometry(scanAccepted ? scanAttemptedAffine : scanPredictedAffine);
+            publishOdometry(
+                scanDecision.accepted ? scanAttemptedAffine : scanPredictedAffine,
+                scanDecision.accepted);
 
             // Publish after odometry construction so incremental_pose_at_stamp
             // is the exact mapping incremental pose consumed by IMU preintegration.
             publishPendingCorrectionDiagnostics();
+            const int64_t publishEndNs = steadyNowNanoseconds();
+            ++processedCloudInfoCount;
+            publishMapPipelineTiming(
+                msgIn->header.stamp, callbackEnterNs, decodeEndNs,
+                lockAcquiredNs, initialGuessEndNs, surroundingMapEndNs,
+                downsampleEndNs,
+                scanOptimizationEndNs, graphEndNs, publishEndNs);
 
+            const int64_t framesStartNs = steadyNowNanoseconds();
             publishFrames();
+            const int64_t callbackEndNs = steadyNowNanoseconds();
+            if (enablePipelineTiming)
+            {
+                std::ostringstream stream;
+                stream << "{\"stage\":\"map_callback_complete\",\"stamp_ns\":"
+                       << timeLaserInfoStamp.nanoseconds()
+                       << ",\"steady_ns\":" << callbackEndNs
+                       << ",\"ros_now_ns\":" << now().nanoseconds()
+                       << ",\"full_callback_ms\":"
+                       << (callbackEndNs - callbackEnterNs) * 1e-6
+                       << ",\"frames_publish_ms\":"
+                       << (callbackEndNs - framesStartNs) * 1e-6
+                       << ",\"summary_diagnostic_ms\":"
+                       << (framesStartNs - publishEndNs) * 1e-6 << "}";
+                std_msgs::msg::String message;
+                message.data = stream.str();
+                pubPipelineTiming->publish(message);
+            }
         }
     }
 
@@ -642,9 +956,17 @@ public:
 
     void visualizeGlobalMapThread()
     {
-        rclcpp::Rate rate(0.2);
-        while (rclcpp::ok()){
-            rate.sleep();
+        while (rclcpp::ok() && backgroundThreadsRunning.load())
+        {
+            std::unique_lock<std::mutex> waitLock(backgroundWaitMutex);
+            if (backgroundWaitCondition.wait_for(
+                    waitLock, std::chrono::seconds(5), [this]() {
+                        return !backgroundThreadsRunning.load();
+                    }))
+            {
+                break;
+            }
+            waitLock.unlock();
             publishGlobalMap();
         }
         if (savePCD == false)
@@ -744,13 +1066,20 @@ public:
 
     void loopClosureThread()
     {
-        if (loopClosureEnableFlag == false)
-            return;
-
-        rclcpp::Rate rate(loopClosureFrequency);
-        while (rclcpp::ok())
+        const auto interval = std::chrono::duration<double>(
+            1.0 / std::max(
+                0.01, static_cast<double>(loopClosureFrequency)));
+        while (rclcpp::ok() && backgroundThreadsRunning.load())
         {
-            rate.sleep();
+            std::unique_lock<std::mutex> waitLock(backgroundWaitMutex);
+            if (backgroundWaitCondition.wait_for(
+                    waitLock, interval, [this]() {
+                        return !backgroundThreadsRunning.load();
+                    }))
+            {
+                break;
+            }
+            waitLock.unlock();
             // 闭环scan-to-map,icp优化位姿
             performLoopClosure();
             // rviz展示闭环边
@@ -1568,6 +1897,16 @@ public:
         }
     }
 
+    void resetOptimizationFlags()
+    {
+        std::fill(
+            laserCloudOriCornerFlag.begin(),
+            laserCloudOriCornerFlag.end(), false);
+        std::fill(
+            laserCloudOriSurfFlag.begin(),
+            laserCloudOriSurfFlag.end(), false);
+    }
+
     void combineOptimizationCoeffs()
     {
         // combine corner coeffs
@@ -1585,11 +1924,10 @@ public:
             }
         }
         // reset flag for next iteration
-        std::fill(laserCloudOriCornerFlag.begin(), laserCloudOriCornerFlag.end(), false);
-        std::fill(laserCloudOriSurfFlag.begin(), laserCloudOriSurfFlag.end(), false);
+        resetOptimizationFlags();
     }
 
-    bool LMOptimization(int iterCount)
+    LmStepStatus LMOptimization(int iterCount)
     {
         // This optimization is from the original loam_velodyne by Ji Zhang, need to cope with coordinate transformation
         // lidar <- camera      ---     camera <- lidar
@@ -1608,9 +1946,9 @@ public:
         float srz = sin(transformTobeMapped[0]);
         float crz = cos(transformTobeMapped[0]);
 
-        int laserCloudSelNum = laserCloudOri->size();
-        if (laserCloudSelNum < 50) {
-            return false;
+        const int laserCloudSelNum = laserCloudOri->size();
+        if (laserCloudSelNum < kMinimumScanCorrespondences) {
+            return LmStepStatus::INSUFFICIENT;
         }
 
         cv::Mat matA(laserCloudSelNum, 6, CV_32F, cv::Scalar::all(0));
@@ -1619,8 +1957,6 @@ public:
         cv::Mat matB(laserCloudSelNum, 1, CV_32F, cv::Scalar::all(0));
         cv::Mat matAtB(6, 1, CV_32F, cv::Scalar::all(0));
         cv::Mat matX(6, 1, CV_32F, cv::Scalar::all(0));
-        cv::Mat matP(6, 6, CV_32F, cv::Scalar::all(0));
-
         PointType pointOri, coeff;
 
         for (int i = 0; i < laserCloudSelNum; i++) {
@@ -1656,10 +1992,18 @@ public:
             matB.at<float>(i, 0) = -coeff.intensity;
         }
 
+        if (!cv::checkRange(matA) || !cv::checkRange(matB))
+            return LmStepStatus::NUMERIC_FAILURE;
+
         cv::transpose(matA, matAt);
         matAtA = matAt * matA;
         matAtB = matAt * matB;
-        cv::solve(matAtA, matAtB, matX, cv::DECOMP_QR);
+        if (!cv::checkRange(matAtA) || !cv::checkRange(matAtB) ||
+            !cv::solve(matAtA, matAtB, matX, cv::DECOMP_QR) ||
+            !cv::checkRange(matX))
+        {
+            return LmStepStatus::NUMERIC_FAILURE;
+        }
 
         if (iterCount == 0) {
 
@@ -1667,7 +2011,11 @@ public:
             cv::Mat matV(6, 6, CV_32F, cv::Scalar::all(0));
             cv::Mat matV2(6, 6, CV_32F, cv::Scalar::all(0));
 
-            cv::eigen(matAtA, matE, matV);
+            if (!cv::eigen(matAtA, matE, matV) ||
+                !cv::checkRange(matE) || !cv::checkRange(matV))
+            {
+                return LmStepStatus::NUMERIC_FAILURE;
+            }
             matV.copyTo(matV2);
 
             isDegenerate = false;
@@ -1683,6 +2031,8 @@ public:
                 }
             }
             matP = matV.inv() * matV2;
+            if (!cv::checkRange(matP))
+                return LmStepStatus::NUMERIC_FAILURE;
         }
 
         if (isDegenerate)
@@ -1690,14 +2040,20 @@ public:
             cv::Mat matX2(6, 1, CV_32F, cv::Scalar::all(0));
             matX.copyTo(matX2);
             matX = matP * matX2;
+            if (!cv::checkRange(matX))
+                return LmStepStatus::NUMERIC_FAILURE;
         }
 
-        transformTobeMapped[0] += matX.at<float>(0, 0);
-        transformTobeMapped[1] += matX.at<float>(1, 0);
-        transformTobeMapped[2] += matX.at<float>(2, 0);
-        transformTobeMapped[3] += matX.at<float>(3, 0);
-        transformTobeMapped[4] += matX.at<float>(4, 0);
-        transformTobeMapped[5] += matX.at<float>(5, 0);
+        float candidateTransform[6];
+        for (int i = 0; i < 6; ++i)
+        {
+            candidateTransform[i] =
+                transformTobeMapped[i] + matX.at<float>(i, 0);
+            if (!std::isfinite(candidateTransform[i]))
+                return LmStepStatus::NUMERIC_FAILURE;
+        }
+        for (int i = 0; i < 6; ++i)
+            transformTobeMapped[i] = candidateTransform[i];
 
         float deltaR = sqrt(
                             pow(pcl::rad2deg(matX.at<float>(0, 0)), 2) +
@@ -1708,57 +2064,190 @@ public:
                             pow(matX.at<float>(4, 0) * 100, 2) +
                             pow(matX.at<float>(5, 0) * 100, 2));
 
+        lastTranslationStep = deltaT / 100.0;
+        lastRotationStep = deltaR;
+
         if (deltaR < 0.05 && deltaT < 0.05) {
-            return true; // converged
+            return LmStepStatus::CONVERGED;
         }
-        return false; // keep optimizing
+        return LmStepStatus::CONTINUE;
     }
 
     void scan2MapOptimization()
     {
-        scanOptimizationIterations = 0;
-        scanOptimizationScore = std::numeric_limits<double>::quiet_NaN();
+        const auto optimizationStart = std::chrono::steady_clock::now();
+        const auto elapsedMilliseconds = [&optimizationStart]() {
+            return std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - optimizationStart).count();
+        };
+        const auto timeBudgetExceeded = [this, &elapsedMilliseconds]() {
+            return elapsedMilliseconds() >= scanToMapTimeBudgetMs;
+        };
+        const auto finishOptimization =
+            [this, &elapsedMilliseconds](
+                lio_sam::ScanOptimizationStatus status) {
+                scanOptimizationResult.status = status;
+                scanOptimizationResult.elapsed_ms = elapsedMilliseconds();
+            };
+
+        scanOptimizationResult = lio_sam::ScanOptimizationResult{};
+        iterationDiagnostics.clear();
+        if (enablePipelineTiming)
+            iterationDiagnostics.reserve(scanToMapMaxIterations);
         isDegenerate = false;
+        laserCloudOri->clear();
+        coeffSel->clear();
+        resetOptimizationFlags();
         if (cloudKeyPoses3D->points.empty())
+        {
+            finishOptimization(lio_sam::ScanOptimizationStatus::BOOTSTRAP);
             return;
+        }
 
         if (laserCloudCornerLastDSNum > edgeFeatureMinValidNum && laserCloudSurfLastDSNum > surfFeatureMinValidNum)
         {
             kdtreeCornerFromMap->setInputCloud(laserCloudCornerFromMapDS);
             kdtreeSurfFromMap->setInputCloud(laserCloudSurfFromMapDS);
+            lio_sam::ResidualImprovementTracker improvementTracker(
+                scanToMapNoImprovementLimit,
+                scanToMapMinRelativeImprovement);
 
-            for (int iterCount = 0; iterCount < 30; iterCount++)
+            for (int iterCount = 0;
+                 iterCount < scanToMapMaxIterations; ++iterCount)
             {
-                scanOptimizationIterations = iterCount + 1;
+                if (timeBudgetExceeded())
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
+                }
+
+                scanOptimizationResult.iterations = iterCount + 1;
                 laserCloudOri->clear();
                 coeffSel->clear();
                 
                 // 角点匹配
                 cornerOptimization();
+                if (timeBudgetExceeded())
+                {
+                    resetOptimizationFlags();
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
+                }
 
                 // 平面点匹配
                 surfOptimization();
+                if (timeBudgetExceeded())
+                {
+                    resetOptimizationFlags();
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
+                }
 
                 // 加入局部地图
                 combineOptimizationCoeffs();
-
-                if (!coeffSel->empty())
+                if (timeBudgetExceeded())
                 {
-                    double absoluteResidualSum = 0.0;
-                    for (const auto & coefficient : coeffSel->points)
-                        absoluteResidualSum += std::abs(coefficient.intensity);
-                    scanOptimizationScore =
-                        absoluteResidualSum / static_cast<double>(coeffSel->size());
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
                 }
 
+                scanOptimizationResult.selected_features =
+                    static_cast<int>(laserCloudOri->size());
+                if (scanOptimizationResult.selected_features <
+                    kMinimumScanCorrespondences)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::INSUFFICIENT);
+                    return;
+                }
+
+                double absoluteResidualSum = 0.0;
+                double squaredResidualSum = 0.0;
+                for (const auto & coefficient : coeffSel->points)
+                {
+                    absoluteResidualSum += std::abs(coefficient.intensity);
+                    if (enablePipelineTiming)
+                        squaredResidualSum += static_cast<double>(coefficient.intensity) * coefficient.intensity;
+                }
+                scanOptimizationResult.mean_abs_residual =
+                    absoluteResidualSum /
+                    static_cast<double>(coeffSel->size());
+                if (!std::isfinite(
+                        scanOptimizationResult.mean_abs_residual))
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::NUMERIC_FAILURE);
+                    isDegenerate = true;
+                    return;
+                }
+                const bool noImprovement = improvementTracker.update(
+                    scanOptimizationResult.mean_abs_residual);
+                scanOptimizationResult.no_improvement_iterations =
+                    improvementTracker.noImprovementIterations();
+
                 // 位姿估计
-                if (LMOptimization(iterCount) == true)
-                    break;              
+                const LmStepStatus stepStatus = LMOptimization(iterCount);
+                if (enablePipelineTiming &&
+                    (stepStatus == LmStepStatus::CONTINUE ||
+                     stepStatus == LmStepStatus::CONVERGED))
+                {
+                    iterationDiagnostics.push_back(IterationDiagnostic{
+                        iterCount + 1, scanOptimizationResult.selected_features,
+                        scanOptimizationResult.mean_abs_residual,
+                        squaredResidualSum / coeffSel->size(),
+                        lastTranslationStep, lastRotationStep,
+                        improvementTracker.noImprovementIterations(), isDegenerate});
+                }
+                if (timeBudgetExceeded())
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
+                }
+                if (stepStatus == LmStepStatus::CONVERGED)
+                {
+                    // Only a converged scan is allowed to blend IMU attitude
+                    // and pass through the mapping pose constraints.
+                    transformUpdate();
+                    if (timeBudgetExceeded())
+                    {
+                        finishOptimization(
+                            lio_sam::ScanOptimizationStatus::TIMEOUT);
+                        return;
+                    }
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::CONVERGED);
+                    return;
+                }
+                if (stepStatus == LmStepStatus::INSUFFICIENT)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::INSUFFICIENT);
+                    return;
+                }
+                if (stepStatus == LmStepStatus::NUMERIC_FAILURE)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::NUMERIC_FAILURE);
+                    isDegenerate = true;
+                    return;
+                }
+                if (noImprovement && scanToMapEnableNoImprovementExit)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::NO_IMPROVEMENT);
+                    return;
+                }
             }
-            
-            // imu位姿融合，更精确
-            transformUpdate();
+            finishOptimization(
+                lio_sam::ScanOptimizationStatus::MAX_ITERATIONS);
         } else {
+            finishOptimization(
+                lio_sam::ScanOptimizationStatus::INSUFFICIENT);
             RCLCPP_WARN(get_logger(), "Not enough features! Only %d edge and %d planar features available.", laserCloudCornerLastDSNum, laserCloudSurfLastDSNum);
         }
     }
@@ -2077,10 +2566,10 @@ public:
         correctionSourceMask |= CORRECTION_LOOP;
     }
 
-    void saveKeyFramesAndFactor()
+    bool saveKeyFramesAndFactor()
     {
         if (saveFrame() == false)
-            return;
+            return false;
 
         // 激光里程计因子 odom factor
         addOdomFactor();
@@ -2175,6 +2664,7 @@ public:
 
         // save path for visualization
         updatePath(thisPose6D);
+        return true;
     }
 
     void correctPoses()
@@ -2228,7 +2718,9 @@ public:
         globalPath.poses.push_back(pose_stamped);
     }
 
-    void publishOdometry(const Eigen::Affine3f & scanPoseForIncrementalOdometry)
+    void publishOdometry(
+        const Eigen::Affine3f & scanPoseForIncrementalOdometry,
+        bool scanAccepted)
     {
         // Publish odometry for ROS (global)
         nav_msgs::msg::Odometry laserOdometryROS;
@@ -2243,6 +2735,8 @@ public:
         geometry_msgs::msg::Quaternion quat_msg;
         tf2::convert(quat_tf, quat_msg);
         laserOdometryROS.pose.pose.orientation = quat_msg;
+        laserOdometryROS.pose.covariance[0] =
+            (isDegenerate || !scanAccepted) ? 1.0 : 0.0;
         pubLaserOdometryGlobal->publish(laserOdometryROS);
 
         // Publish odometry for ROS (incremental)
@@ -2293,11 +2787,9 @@ public:
             geometry_msgs::msg::Quaternion quat_msg;
             tf2::convert(quat_tf, quat_msg);
             laserOdomIncremental.pose.pose.orientation = quat_msg;
-            if (isDegenerate)
-                laserOdomIncremental.pose.covariance[0] = 1;
-            else
-                laserOdomIncremental.pose.covariance[0] = 0;
         }
+        laserOdomIncremental.pose.covariance[0] =
+            (isDegenerate || !scanAccepted) ? 1.0 : 0.0;
         pubLaserOdometryIncremental->publish(laserOdomIncremental);
         {
             std::lock_guard<std::mutex> lock(diagnosticMutex);
@@ -2341,29 +2833,20 @@ public:
     }
 };
 
+namespace lio_sam
+{
+namespace frontend
+{
 
-int main(int argc, char** argv)
-{   
-    rclcpp::init(argc, argv);
-
-    rclcpp::NodeOptions options;
-    options.use_intra_process_comms(true);
-    rclcpp::executors::SingleThreadedExecutor exec;
-
-    auto MO = std::make_shared<mapOptimization>(options);
-    exec.add_node(MO);
-
-    RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "\033[1;32m----> Map Optimization Started.\033[0m");
-
-    std::thread loopthread(&mapOptimization::loopClosureThread, MO); // 回环检测线程
-    std::thread visualizeMapThread(&mapOptimization::visualizeGlobalMapThread, MO);
-
-    exec.spin();
-
-    rclcpp::shutdown();
-
-    loopthread.join();
-    visualizeMapThread.join();
-
-    return 0;
+rclcpp_components::NodeInstanceWrapper create_map_optimization(
+    const rclcpp::NodeOptions & options)
+{
+    rclcpp_components::NodeFactoryTemplate<mapOptimization> factory;
+    return factory.create_node_instance(options);
 }
+
+}  // namespace frontend
+}  // namespace lio_sam
+
+#include <rclcpp_components/register_node_macro.hpp>
+RCLCPP_COMPONENTS_REGISTER_NODE(mapOptimization)

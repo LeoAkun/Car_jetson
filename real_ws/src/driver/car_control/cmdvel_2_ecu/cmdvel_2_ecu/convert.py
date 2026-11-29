@@ -2,9 +2,10 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from yunle_msgs.msg import Ecu, VehicleStatus
-from std_msgs.msg import Header
+from std_msgs.msg import Header, String
 from std_srvs.srv import SetBool
 import math
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 
 MPS_TO_KMH = 3.6
@@ -40,6 +41,9 @@ class CmdVelToEcu(Node):
         self.declare_parameter('docking_ecu_speed_scale', 3.6)
         self.declare_parameter('input_timeout_sec', 0.20)
         self.declare_parameter('brake_on_zero_command', True)
+        self.declare_parameter('require_localization', True)
+        self.declare_parameter('localization_status_timeout_sec', 0.50)
+        self.declare_parameter('localization_release_stop_samples', 3)
 
         # 读取参数
         self.L = self.get_parameter('L').value
@@ -76,6 +80,14 @@ class CmdVelToEcu(Node):
             0.05, self.get_parameter('input_timeout_sec').value)
         self.brake_on_zero_command = bool(
             self.get_parameter('brake_on_zero_command').value)
+        self.require_localization = bool(
+            self.get_parameter('require_localization').value)
+        self.localization_status_timeout_sec = max(
+            0.20, float(self.get_parameter(
+                'localization_status_timeout_sec').value))
+        self.localization_release_stop_samples = max(
+            1, int(self.get_parameter(
+                'localization_release_stop_samples').value))
         self.last_cmd_time = None
         self.vehicle_status_received_time = None
         self.autodrive_enabled = False
@@ -83,14 +95,30 @@ class CmdVelToEcu(Node):
         self.last_command_stopped = False
         self.vehicle_stopped = False
         self.vehicle_time = None
+        # This latch is enforced at the final /cmd_vel -> /ecu boundary, so
+        # controller, behavior-server and recovery commands cannot bypass it.
+        self.localization_stop_latched = self.require_localization
+        self.localization_release_pending = False
+        self.localization_release_stop_count = 0
+        self.localization_status_state = (
+            'WAITING' if self.require_localization else 'DISABLED')
+        self.localization_status_time = None
         self.create_subscription(VehicleStatus, '/vehicle_status', self.vehicle_callback, 10)
+        if self.require_localization:
+            localization_qos = QoSProfile(depth=1)
+            localization_qos.reliability = ReliabilityPolicy.RELIABLE
+            localization_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+            self.create_subscription(
+                String, '/lio_sam/map_odom_status',
+                self.localization_status_callback, localization_qos)
         self.create_service(SetBool, '~/set_docking_mode', self.set_docking_mode)
         self.cmd_sub = self.create_subscription(
             Twist, self.cmd_vel_topic, self.cmd_callback, 10)
         self.watchdog_timer = self.create_timer(
             min(0.05, self.input_timeout_sec / 2.0), self.watchdog_callback)
         self.get_logger().info(
-            f"{self.cmd_vel_topic} → /ecu 节点已启动")
+            f"{self.cmd_vel_topic} → /ecu 节点已启动 "
+            f"(require_localization={self.require_localization})")
 
     def cmdvel_2_ecu(self, msg: Twist) -> Ecu:
         ecu_msg = Ecu()
@@ -184,6 +212,11 @@ class CmdVelToEcu(Node):
         if not finite:
             self._publish_neutral_once()
             return
+        if (self.require_localization
+                and getattr(self, 'localization_stop_latched', False)):
+            self.last_command_stopped = True
+            self._publish_localization_stop(now)
+            return
         ecu_msg = self.cmdvel_2_ecu(msg)
         self.ecu_pub.publish(ecu_msg)
         self.output_active = True
@@ -197,6 +230,51 @@ class CmdVelToEcu(Node):
             self.output_active = False
         self.vehicle_time = msg.header.stamp.sec + msg.header.stamp.nanosec / 1e9
         self.vehicle_stopped = math.isfinite(msg.cur_speed) and abs(msg.cur_speed / 3.6) <= 0.01
+        if (self.require_localization
+                and getattr(self, 'localization_release_pending', False)):
+            if self.vehicle_stopped:
+                self.localization_release_stop_count += 1
+            else:
+                self.localization_release_stop_count = 0
+            if (self.localization_release_stop_count >=
+                    self.localization_release_stop_samples):
+                self.localization_stop_latched = False
+                self.localization_release_pending = False
+                self.localization_release_stop_count = 0
+                self.get_logger().info(
+                    '定位ACTIVE且车辆连续静止，已解除最终速度禁止')
+
+    def localization_status_callback(self, msg):
+        if not self.require_localization:
+            return
+        now = self.get_clock().now()
+        state = msg.data.split(':', 1)[0].strip().upper()
+        previous = getattr(self, 'localization_status_state', '')
+        self.localization_status_state = state
+        self.localization_status_time = now
+        if state == 'ACTIVE':
+            if previous != 'ACTIVE':
+                self.localization_release_pending = True
+                self.localization_release_stop_count = 0
+            return
+
+        self.localization_stop_latched = True
+        self.localization_release_pending = False
+        self.localization_release_stop_count = 0
+        self._publish_localization_stop(now)
+
+    def _publish_localization_stop(self, now=None):
+        if not self.require_localization:
+            return
+        now = now or self.get_clock().now()
+        if not self._autodrive_feedback_fresh(now):
+            self.output_active = False
+            return
+        stop = self.cmdvel_2_ecu(Twist())
+        # This is a deliberate safety stop, not a command-timeout release.
+        # Keep the restored JD03 brake behavior asserted while the latch holds.
+        self.ecu_pub.publish(stop)
+        self.output_active = True
 
     def _autodrive_feedback_fresh(self, now):
         if not self.autodrive_enabled or self.vehicle_status_received_time is None:
@@ -234,9 +312,24 @@ class CmdVelToEcu(Node):
         return response
 
     def watchdog_callback(self):
+        now = self.get_clock().now()
+        if self.require_localization:
+            status_time = getattr(self, 'localization_status_time', None)
+            status_age = (
+                (now.nanoseconds - status_time.nanoseconds) / 1e9
+                if status_time is not None else math.inf)
+            if (status_age < 0.0
+                    or status_age > getattr(
+                        self, 'localization_status_timeout_sec', 0.50)):
+                self.localization_status_state = 'STALE'
+                self.localization_stop_latched = True
+                self.localization_release_pending = False
+                self.localization_release_stop_count = 0
+            if getattr(self, 'localization_stop_latched', False):
+                self._publish_localization_stop(now)
+                return
         if not self.output_active:
             return
-        now = self.get_clock().now()
         if not self._autodrive_feedback_fresh(now):
             if self.autodrive_enabled:
                 self._publish_neutral_once()

@@ -1,0 +1,565 @@
+{
+  "run_root": "navigation_monitoring/offline_runs/2026-11-26_pipeline_profile/runs/cache1_rate10",
+  "message_counts": {
+    "map_summary": 603,
+    "image_summary": 1254,
+    "feature_summary": 788,
+    "correction_enqueued": 513,
+    "imu_worker_summary": 512,
+    "raw_event_received": 513,
+    "epoch_finalized": 512,
+    "final_event_published_timing": 514,
+    "raw_scan_events": 603,
+    "final_scan_events": 513,
+    "epoch_odometry": 17626,
+    "map_odom_targets": 364
+  },
+  "correction_arrival_delay_sec": {
+    "count": 513,
+    "min": 0.226786469,
+    "median": 0.288930192,
+    "p90": 0.5466516990000001,
+    "p95": 0.6779735796,
+    "p99": 0.9608634962399999,
+    "max": 1.119106832
+  },
+  "correction_over_0_5": 60,
+  "map_header_age_sec": {
+    "count": 603,
+    "min": 0.22678646900000002,
+    "median": 0.341248418,
+    "p90": 0.5828576010000001,
+    "p95": 0.7454483269,
+    "p99": 0.9806299652600002,
+    "max": 1.392830829
+  },
+  "image_header_age_sec": {
+    "count": 1254,
+    "min": 0.198835062,
+    "median": 0.3036876165,
+    "p90": 0.5141921636,
+    "p95": 0.61811365125,
+    "p99": 0.9163861662200001,
+    "max": 1.41805399
+  },
+  "image_callback_ms": {
+    "count": 1254,
+    "min": 4.07636,
+    "median": 15.27565,
+    "p90": 17.770940000000003,
+    "p95": 18.729304999999997,
+    "p99": 20.324867000000005,
+    "max": 22.2913
+  },
+  "feature_header_age_sec": {
+    "count": 788,
+    "min": 0.205950396,
+    "median": 0.251956885,
+    "p90": 0.5229066120000001,
+    "p95": 0.62836344545,
+    "p99": 0.92598987472,
+    "max": 1.332905494
+  },
+  "feature_callback_ms": {
+    "count": 788,
+    "min": 3.34795,
+    "median": 9.962585,
+    "p90": 12.92213,
+    "p95": 13.40089,
+    "p99": 14.444594,
+    "max": 15.5672
+  },
+  "map_callback_ms": {
+    "count": 603,
+    "min": 7.54794,
+    "median": 31.2903,
+    "p90": 87.15128000000009,
+    "p95": 119.20679999999997,
+    "p99": 196.00398000000004,
+    "max": 205.81
+  },
+  "map_to_scan_end_ms": {
+    "count": 603,
+    "min": 3.3031,
+    "median": 31.2036,
+    "p90": 86.86030000000008,
+    "p95": 118.9369,
+    "p99": 195.66822,
+    "max": 205.487
+  },
+  "map_decode_ms": {
+    "count": 603,
+    "min": 0.168521,
+    "median": 0.426349,
+    "p90": 0.559408,
+    "p95": 0.6486819999999999,
+    "p99": 1.1465054000000021,
+    "max": 2.0522
+  },
+  "map_lock_wait_ms": {
+    "count": 603,
+    "min": 5.7e-05,
+    "median": 0.000315,
+    "p90": 0.0004788000000000001,
+    "p95": 0.0005148,
+    "p99": 0.0006715000000000004,
+    "max": 0.003872
+  },
+  "map_surrounding_map_ms": {
+    "count": 603,
+    "min": 0.012875,
+    "median": 8.50717,
+    "p90": 22.03712000000001,
+    "p95": 27.089279999999995,
+    "p99": 35.23566,
+    "max": 48.7651
+  },
+  "map_downsample_ms": {
+    "count": 603,
+    "min": 0.262853,
+    "median": 0.484471,
+    "p90": 1.2724480000000005,
+    "p95": 1.350843,
+    "p99": 1.5387490000000004,
+    "max": 1.67978
+  },
+  "map_scan_optimization_ms": {
+    "count": 603,
+    "min": 0.000654,
+    "median": 20.3782,
+    "p90": 66.35584000000001,
+    "p95": 107.75389999999999,
+    "p99": 164.6849,
+    "max": 175.408
+  },
+  "map_scan_to_graph_ms": {
+    "count": 603,
+    "min": 0.011278,
+    "median": 0.014386,
+    "p90": 0.24222080000000012,
+    "p95": 0.2752959,
+    "p99": 0.3221835000000002,
+    "max": 3.83927
+  },
+  "imu_worker_queue_wait_ms": {
+    "count": 512,
+    "min": 0.0083,
+    "median": 0.0612525,
+    "p90": 0.12047770000000002,
+    "p95": 0.13872079999999998,
+    "p99": 0.17620428999999999,
+    "max": 0.252503
+  },
+  "imu_worker_processing_ms": {
+    "count": 512,
+    "min": 0.375336,
+    "median": 0.547499,
+    "p90": 1.061887000000001,
+    "p95": 1.568999999999999,
+    "p99": 3.438750599999997,
+    "max": 4.25484
+  },
+  "imu_depth_at_enqueue": {
+    "count": 512,
+    "min": 0,
+    "median": 0.0,
+    "p90": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 1
+  },
+  "odom_depth_at_enqueue": {
+    "count": 512,
+    "min": 0,
+    "median": 0.0,
+    "p90": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0
+  },
+  "consecutive_imu_before_correction": {
+    "count": 512,
+    "min": 2,
+    "median": 26.0,
+    "p90": 68.90000000000003,
+    "p95": 88.44999999999999,
+    "p99": 164.0,
+    "max": 287
+  },
+  "epoch_finalized_with_waiting_event": 512,
+  "raw_event_arrived_after_epoch": 0,
+  "map_publish_to_enqueue_ms": {
+    "count": 513,
+    "min": -0.019044,
+    "median": 0.144818,
+    "p90": 0.2376616,
+    "p95": 0.25375099999999995,
+    "p99": 0.27376488,
+    "max": 0.29896
+  },
+  "enqueue_to_final_event_ms": {
+    "count": 513,
+    "min": 0.37857199999999996,
+    "median": 0.606109,
+    "p90": 1.1123083999999999,
+    "p95": 1.6478839999999981,
+    "p99": 3.5716631199999984,
+    "max": 4.304157
+  },
+  "map_publish_to_final_event_ms": {
+    "count": 513,
+    "min": 0.485378,
+    "median": 0.767937,
+    "p90": 1.2400044000000001,
+    "p95": 1.7946123999999997,
+    "p99": 3.7027750799999977,
+    "max": 4.504123
+  },
+  "map_to_final_age_increase_sec": {
+    "count": 513,
+    "min": -4.018999999910733e-06,
+    "median": 5.2999999944347564e-08,
+    "p90": 4.907999999637091e-07,
+    "p95": 0.009968489199999975,
+    "p99": 0.010006907919999974,
+    "max": 0.01007090300000002
+  },
+  "process_sample_count": 953,
+  "processes": {
+    "lio_sam_imuPrei": {
+      "samples": 176,
+      "elapsed_sec": 181.54223728179932,
+      "cpu_sec": 31.69,
+      "average_one_core_percent": 17.45599287223123,
+      "scheduler_runtime_sec": 0.853323893,
+      "scheduler_wait_sec": 0.005812107,
+      "scheduler_wait_fraction": 0.006765060479365316,
+      "scheduler_timeslices": 8088,
+      "voluntary_context_switches": 7990,
+      "involuntary_context_switches": 98,
+      "max_threads": 55,
+      "max_rss_kb": 49900
+    },
+    "lio_sam_imagePr": {
+      "samples": 259,
+      "elapsed_sec": 267.3298010826111,
+      "cpu_sec": 33.4,
+      "average_one_core_percent": 12.49393066719061,
+      "scheduler_runtime_sec": 1.523150118,
+      "scheduler_wait_sec": 0.004283439,
+      "scheduler_wait_fraction": 0.002804337367324188,
+      "scheduler_timeslices": 5590,
+      "voluntary_context_switches": 5504,
+      "involuntary_context_switches": 86,
+      "max_threads": 32,
+      "max_rss_kb": 163956
+    },
+    "lio_sam_feature": {
+      "samples": 259,
+      "elapsed_sec": 267.3298010826111,
+      "cpu_sec": 13.13,
+      "average_one_core_percent": 4.911536217371638,
+      "scheduler_runtime_sec": 8.023199507000001,
+      "scheduler_wait_sec": 0.004528114000000001,
+      "scheduler_wait_fraction": 0.0005640592473709193,
+      "scheduler_timeslices": 1103,
+      "voluntary_context_switches": 805,
+      "involuntary_context_switches": 298,
+      "max_threads": 13,
+      "max_rss_kb": 40520
+    },
+    "lio_sam_mapOpti": {
+      "samples": 259,
+      "elapsed_sec": 267.3298010826111,
+      "cpu_sec": 116.22,
+      "average_one_core_percent": 43.474389884457864,
+      "scheduler_runtime_sec": 26.134448826,
+      "scheduler_wait_sec": 0.00378721,
+      "scheduler_wait_fraction": 0.00014489156784657937,
+      "scheduler_timeslices": 960,
+      "voluntary_context_switches": 627,
+      "involuntary_context_switches": 333,
+      "max_threads": 36,
+      "max_rss_kb": 201308
+    }
+  },
+  "thread_sample_count": 25501,
+  "threads": {
+    "lio_sam_imuPrei": {
+      "observed_threads": 55,
+      "cpu_sec": 31.049999999999983,
+      "scheduler_runtime_sec": 31.535934146000006,
+      "scheduler_wait_sec": 0.577010004,
+      "busiest_threads": [
+        {
+          "pid": 188917,
+          "tid": 188953,
+          "comm": "lio_sam_imuPrei",
+          "samples": 146,
+          "elapsed_sec": 180.50779581069946,
+          "cpu_sec": 3.02,
+          "average_one_core_percent": 1.6730579343881125,
+          "scheduler_runtime_sec": 3.0279816210000003,
+          "scheduler_wait_sec": 0.019897123000000003,
+          "scheduler_wait_fraction": 0.0065281871987752545
+        },
+        {
+          "pid": 188917,
+          "tid": 188982,
+          "comm": "lio_sam_imuPrei",
+          "samples": 146,
+          "elapsed_sec": 180.50779581069946,
+          "cpu_sec": 2.99,
+          "average_one_core_percent": 1.6564381535829324,
+          "scheduler_runtime_sec": 2.9979101800000003,
+          "scheduler_wait_sec": 0.012581736000000001,
+          "scheduler_wait_fraction": 0.004179295726765207
+        },
+        {
+          "pid": 188917,
+          "tid": 188988,
+          "comm": "lio_sam_imuPrei",
+          "samples": 146,
+          "elapsed_sec": 180.50779581069946,
+          "cpu_sec": 1.72,
+          "average_one_core_percent": 0.9528674328303156,
+          "scheduler_runtime_sec": 1.730675345,
+          "scheduler_wait_sec": 0.013076765,
+          "scheduler_wait_fraction": 0.007499210997370492
+        },
+        {
+          "pid": 188917,
+          "tid": 188958,
+          "comm": "lio_sam_imuPrei",
+          "samples": 146,
+          "elapsed_sec": 180.50779581069946,
+          "cpu_sec": 1.71,
+          "average_one_core_percent": 0.9473275058952556,
+          "scheduler_runtime_sec": 1.724929656,
+          "scheduler_wait_sec": 0.00920048,
+          "scheduler_wait_fraction": 0.005305530311134619
+        },
+        {
+          "pid": 188917,
+          "tid": 188990,
+          "comm": "lio_sam_imuPrei",
+          "samples": 146,
+          "elapsed_sec": 180.50779581069946,
+          "cpu_sec": 1.65,
+          "average_one_core_percent": 0.9140879442848958,
+          "scheduler_runtime_sec": 1.653685679,
+          "scheduler_wait_sec": 0.010314535000000001,
+          "scheduler_wait_fraction": 0.006198638024934774
+        }
+      ],
+      "scheduler_wait_fraction": 0.017968143976608883
+    },
+    "lio_sam_imagePr": {
+      "observed_threads": 32,
+      "cpu_sec": 33.17,
+      "scheduler_runtime_sec": 33.399113149,
+      "scheduler_wait_sec": 0.149438228,
+      "busiest_threads": [
+        {
+          "pid": 188918,
+          "tid": 188945,
+          "comm": "lio_sam_imagePr",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 4.83,
+          "average_one_core_percent": 1.8108826584877242,
+          "scheduler_runtime_sec": 4.835300684,
+          "scheduler_wait_sec": 0.027639082000000002,
+          "scheduler_wait_fraction": 0.005683615946313574
+        },
+        {
+          "pid": 188918,
+          "tid": 188956,
+          "comm": "lio_sam_imagePr",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 2.49,
+          "average_one_core_percent": 0.9335606251831126,
+          "scheduler_runtime_sec": 2.4973196250000003,
+          "scheduler_wait_sec": 0.026842075,
+          "scheduler_wait_fraction": 0.010634055258821176
+        },
+        {
+          "pid": 188918,
+          "tid": 188979,
+          "comm": "lio_sam_imagePr",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 1.59,
+          "average_one_core_percent": 0.596129073912108,
+          "scheduler_runtime_sec": 1.5938409660000001,
+          "scheduler_wait_sec": 0.005949146000000001,
+          "scheduler_wait_fraction": 0.00371870406959985
+        },
+        {
+          "pid": 188918,
+          "tid": 188918,
+          "comm": "lio_sam_imagePr",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 1.53,
+          "average_one_core_percent": 0.5736336371607077,
+          "scheduler_runtime_sec": 1.523150118,
+          "scheduler_wait_sec": 0.004283439,
+          "scheduler_wait_fraction": 0.002804337367324188
+        },
+        {
+          "pid": 188918,
+          "tid": 188959,
+          "comm": "lio_sam_imagePr",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 1.51,
+          "average_one_core_percent": 0.5661351582435742,
+          "scheduler_runtime_sec": 1.512995353,
+          "scheduler_wait_sec": 0.0064000030000000005,
+          "scheduler_wait_fraction": 0.004212203870919295
+        }
+      ],
+      "scheduler_wait_fraction": 0.004454386906924717
+    },
+    "lio_sam_feature": {
+      "observed_threads": 13,
+      "cpu_sec": 13.079999999999998,
+      "scheduler_runtime_sec": 13.12909616,
+      "scheduler_wait_sec": 0.034767768000000004,
+      "busiest_threads": [
+        {
+          "pid": 188919,
+          "tid": 188919,
+          "comm": "lio_sam_feature",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 8.01,
+          "average_one_core_percent": 3.00314080631194,
+          "scheduler_runtime_sec": 8.023199507000001,
+          "scheduler_wait_sec": 0.004528114000000001,
+          "scheduler_wait_fraction": 0.0005640592473709193
+        },
+        {
+          "pid": 188919,
+          "tid": 188940,
+          "comm": "lio_sam_feature",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 2.49,
+          "average_one_core_percent": 0.9335606251831126,
+          "scheduler_runtime_sec": 2.502784205,
+          "scheduler_wait_sec": 0.018641110000000002,
+          "scheduler_wait_fraction": 0.007393084335714303
+        },
+        {
+          "pid": 188919,
+          "tid": 188931,
+          "comm": "lio_sam_feature",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 2.43,
+          "average_one_core_percent": 0.9110651884317122,
+          "scheduler_runtime_sec": 2.437091339,
+          "scheduler_wait_sec": 0.009384329,
+          "scheduler_wait_fraction": 0.003835856257532989
+        },
+        {
+          "pid": 188919,
+          "tid": 188926,
+          "comm": "lio_sam_feature",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 0.07,
+          "average_one_core_percent": 0.02624467620996702,
+          "scheduler_runtime_sec": 0.070960773,
+          "scheduler_wait_sec": 0.00036705,
+          "scheduler_wait_fraction": 0.005145958260915941
+        },
+        {
+          "pid": 188919,
+          "tid": 188929,
+          "comm": "lio_sam_feature",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 0.04,
+          "average_one_core_percent": 0.014996957834266866,
+          "scheduler_runtime_sec": 0.039968000000000004,
+          "scheduler_wait_sec": 0.00023455600000000002,
+          "scheduler_wait_fraction": 0.005834355407651195
+        }
+      ],
+      "scheduler_wait_fraction": 0.002641152186786719
+    },
+    "lio_sam_mapOpti": {
+      "observed_threads": 36,
+      "cpu_sec": 115.91999999999999,
+      "scheduler_runtime_sec": 116.12720592200002,
+      "scheduler_wait_sec": 0.08318335999999997,
+      "busiest_threads": [
+        {
+          "pid": 188920,
+          "tid": 189782,
+          "comm": "lio_sam_mapOpti",
+          "samples": 216,
+          "elapsed_sec": 263.1362566947937,
+          "cpu_sec": 28.32,
+          "average_one_core_percent": 10.762484940586422,
+          "scheduler_runtime_sec": 28.318502272000003,
+          "scheduler_wait_sec": 0.0046974700000000005,
+          "scheduler_wait_fraction": 0.0001658523769485762
+        },
+        {
+          "pid": 188920,
+          "tid": 189780,
+          "comm": "lio_sam_mapOpti",
+          "samples": 216,
+          "elapsed_sec": 263.1362566947937,
+          "cpu_sec": 28.24,
+          "average_one_core_percent": 10.732082440754255,
+          "scheduler_runtime_sec": 28.234222796,
+          "scheduler_wait_sec": 0.002782709,
+          "scheduler_wait_fraction": 9.854830390946584e-05
+        },
+        {
+          "pid": 188920,
+          "tid": 189781,
+          "comm": "lio_sam_mapOpti",
+          "samples": 216,
+          "elapsed_sec": 263.1362566947937,
+          "cpu_sec": 28.24,
+          "average_one_core_percent": 10.732082440754255,
+          "scheduler_runtime_sec": 28.246782033000002,
+          "scheduler_wait_sec": 0.002425076,
+          "scheduler_wait_fraction": 8.584580765905417e-05
+        },
+        {
+          "pid": 188920,
+          "tid": 188920,
+          "comm": "lio_sam_mapOpti",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 26.14,
+          "average_one_core_percent": 9.800511944693397,
+          "scheduler_runtime_sec": 26.134448826,
+          "scheduler_wait_sec": 0.00378721,
+          "scheduler_wait_fraction": 0.00014489156784657937
+        },
+        {
+          "pid": 188920,
+          "tid": 188993,
+          "comm": "lio_sam_mapOpti",
+          "samples": 219,
+          "elapsed_sec": 266.72076058387756,
+          "cpu_sec": 2.56,
+          "average_one_core_percent": 0.9598053013930794,
+          "scheduler_runtime_sec": 2.572030443,
+          "scheduler_wait_sec": 0.025509261000000002,
+          "scheduler_wait_fraction": 0.009820547097208107
+        }
+      ],
+      "scheduler_wait_fraction": 0.0007157996846404536
+    }
+  }
+}

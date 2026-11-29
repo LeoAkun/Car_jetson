@@ -33,6 +33,8 @@
     # points. i.e., 16 = 64 / 4, 16 = 16 / 1
     lidarMinRange: 1.0                           # default: 1.0, minimum lidar range to be used
     lidarMaxRange: 150.0                        # default: 1000.0, maximum lidar range to be used
+    imuReadyScanMaxAgeMs: 250.0                  # drop scans that cannot get full IMU coverage in time
+    imuReadyScanMaxQueueSize: 20                 # hard memory bound for the pending scan queue
 
     # IMU Settings
     # imuAccNoise: 3.9939570888238808e-03
@@ -113,6 +115,13 @@
     loopClosureMinOverlap: 0.55                   # minimum 2 m inlier ratio
     scanToMapMaxCorrectionTranslation: 0.30       # meters from prediction to optimized scan pose
     scanToMapMaxCorrectionRotation: 0.087266463   # radians (5 degrees)
+    scanToMapTimeBudgetMs: 75.0                   # steady-clock budget for scan-to-map computation
+    scanToMapMaxIterations: 12                    # hard iteration cap; non-converged results are rejected
+    scanToMapNoImprovementLimit: 2                # stop after this many consecutive residual stalls
+    scanToMapMinRelativeImprovement: 0.001        # 0.1% residual decrease resets the stall counter
+    scanRejectFaultMinCount: 3                    # require at least this many rejected scans before faulting
+    scanPredictionGraceSec: 0.5                   # tolerate short IMU-only prediction gaps before faulting
+    scanPredictionHardLimitSec: 1.0               # always fault when prediction-only mode reaches this duration
 
     # Odom continuity quarantine and short-term bounded prediction.
     odomContinuityPublishedTranslationLimit: 0.10  # 10 cm per published sample

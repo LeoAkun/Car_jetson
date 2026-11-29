@@ -22,6 +22,8 @@
 #include <yunle_msgs/msg/vehicle_status.hpp>
 #include "vehicle_stationary_history.hpp"
 #include "continuity_offset_release.hpp"
+#include "lidar_local_twist.hpp"
+#include "map_odom_target.hpp"
 
 #include <gtsam/geometry/Rot3.h>
 #include <gtsam/geometry/Pose3.h>
@@ -118,10 +120,34 @@ public:
     std::map<int64_t, nav_msgs::msg::Odometry> mappingAnchorsByStamp;
     std::map<int64_t, multi_map_navigation_msgs::msg::LioCorrectionEvent>
         scanEventsByStamp;
+    struct PublishedOdomSample
+    {
+        std::string instanceId;
+        uint64_t generation = 0;
+        Eigen::Isometry3d pose = Eigen::Isometry3d::Identity();
+    };
+    std::map<int64_t, PublishedOdomSample> publishedOdomByStamp;
     Anchor activeAnchor;
     uint64_t outputEpoch = 0;
     CorrectionState state = CorrectionState::WAITING_FOR_EPOCH;
     Eigen::Isometry3d continuityOffset = Eigen::Isometry3d::Identity();
+    // This reference follows timestamped incremental motion for continuity
+    // diagnosis and prediction.  Map->odom targets must use the separately
+    // recorded pose that was actually selected for publication.
+    Eigen::Isometry3d continuousOdomReference = Eigen::Isometry3d::Identity();
+    Eigen::Isometry3d lastReferenceIncrementalPose =
+        Eigen::Isometry3d::Identity();
+    Eigen::Isometry3d targetStabilityReference = Eigen::Isometry3d::Identity();
+    bool hasContinuousOdomReference = false;
+    bool hasLastReferenceIncrementalPose = false;
+    std::string referenceInstanceId;
+    uint64_t referenceGeneration = 0;
+    uint64_t referenceEpoch = 0;
+    bool hasTargetStabilityReference = false;
+    bool targetIsolationPending = false;
+    std::size_t targetStableSamples = 0;
+    int64_t lastEvaluatedTargetAnchorStamp = 0;
+    int64_t lastInputStamp = 0;
     bool hasLastPublishedPose = false;
     bool faultLatched = false;
     bool continuityOffsetReleasePending = false;
@@ -262,7 +288,8 @@ public:
     {
         tf2::Transform transform;
         tf2::fromMsg(pose, transform);
-        return tf2::transformToEigen(tf2::toMsg(transform));
+        return lio_sam::rigidizedTransform(
+            tf2::transformToEigen(tf2::toMsg(transform)));
     }
 
     static Eigen::Isometry3d odomToAffine(const nav_msgs::msg::Odometry & odom)
@@ -273,6 +300,82 @@ public:
     static double yawOf(const Eigen::Isometry3d & transform)
     {
         return std::atan2(transform.rotation()(1, 0), transform.rotation()(0, 0));
+    }
+
+    static bool targetIsStable(
+        const Eigen::Isometry3d & reference,
+        const Eigen::Isometry3d & target)
+    {
+        const Eigen::Isometry3d delta = reference.inverse() * target;
+        Eigen::Quaterniond rotation(delta.rotation());
+        if (!rotation.coeffs().allFinite() || rotation.norm() <= 1e-12)
+            return false;
+        rotation.normalize();
+        return delta.translation().norm() <= 0.30 &&
+               Eigen::AngleAxisd(rotation).angle() <= 0.087266462;
+    }
+
+    void storePublishedOdomSample(
+        int64_t stamp, const std::string & instanceId, uint64_t generation,
+        const Eigen::Isometry3d & pose)
+    {
+        if (stamp <= 0 || instanceId.empty() || generation == 0 ||
+            !lio_sam::isRigidTransform(pose))
+            return;
+        publishedOdomByStamp[stamp] = {
+            instanceId, generation,
+            lio_sam::rigidizedTransform(pose)};
+        const int64_t retentionCutoff = stamp - 10000000000LL;
+        while (!publishedOdomByStamp.empty() &&
+               (publishedOdomByStamp.begin()->first < retentionCutoff ||
+                publishedOdomByStamp.size() > 2000))
+            publishedOdomByStamp.erase(publishedOdomByStamp.begin());
+    }
+
+    bool publishedOdomAt(
+        int64_t stamp, const Anchor & anchor, Eigen::Isometry3d & result) const
+    {
+        const auto upper = publishedOdomByStamp.lower_bound(stamp);
+        if (upper != publishedOdomByStamp.end() && upper->first == stamp)
+        {
+            if (upper->second.instanceId != anchor.instanceId ||
+                upper->second.generation != anchor.generation)
+                return false;
+            result = upper->second.pose;
+            return lio_sam::isRigidTransform(result);
+        }
+        if (upper == publishedOdomByStamp.begin() ||
+            upper == publishedOdomByStamp.end())
+            return false;
+        const auto lower = std::prev(upper);
+        if (lower->second.instanceId != anchor.instanceId ||
+            upper->second.instanceId != anchor.instanceId ||
+            lower->second.generation != anchor.generation ||
+            upper->second.generation != anchor.generation)
+            return false;
+        constexpr int64_t kMaximumInterpolationSpanNs = 50000000LL;
+        if (stamp - lower->first > kMaximumInterpolationSpanNs ||
+            upper->first - stamp > kMaximumInterpolationSpanNs ||
+            upper->first <= lower->first)
+            return false;
+        const double fraction = static_cast<double>(stamp - lower->first) /
+            static_cast<double>(upper->first - lower->first);
+        result = Eigen::Isometry3d::Identity();
+        result.translation() =
+            lower->second.pose.translation() + fraction *
+            (upper->second.pose.translation() - lower->second.pose.translation());
+        Eigen::Quaterniond lowerRotation(lower->second.pose.rotation());
+        Eigen::Quaterniond upperRotation(upper->second.pose.rotation());
+        if (!lowerRotation.coeffs().allFinite() ||
+            !upperRotation.coeffs().allFinite() ||
+            lowerRotation.norm() <= 1e-12 || upperRotation.norm() <= 1e-12)
+            return false;
+        lowerRotation.normalize();
+        upperRotation.normalize();
+        result.linear() = lowerRotation.slerp(
+            fraction, upperRotation).normalized().toRotationMatrix();
+        result = lio_sam::rigidizedTransform(result);
+        return lio_sam::isRigidTransform(result);
     }
 
     static const char * stateName(CorrectionState value)
@@ -359,6 +462,19 @@ public:
             lastLegalTwist.angular.z, continuityStepLimits);
     }
 
+    Eigen::Isometry3d predictContinuousOdomReference(double dt) const
+    {
+        if (!hasContinuousOdomReference)
+            return hasLastPublishedPose ? lastPublishedPose :
+                Eigen::Isometry3d::Identity();
+        if (!hasLastLegalTwist)
+            return continuousOdomReference;
+        return lio_sam::predictBoundedPlanarMotion(
+            continuousOdomReference, dt,
+            lastLegalTwist.linear.x, lastLegalTwist.linear.y,
+            lastLegalTwist.angular.z, continuityStepLimits);
+    }
+
     void tryActivateAnchor(int64_t stamp)
     {
         const auto anchorIt = mappingAnchorsByStamp.find(stamp);
@@ -398,6 +514,10 @@ public:
             std::abs(event.translation_residual) : 0.0;
         activeAnchor.yawResidual = event.accepted ?
             std::abs(event.yaw_residual) : 0.0;
+        // A normal scan-to-map epoch change is not an interruption. Target
+        // isolation is entered only by an actual epoch wait, an output gap,
+        // a stale sample, or a continuity anomaly. Otherwise a 10 Hz mapping
+        // stream could reset the three-sample recovery counter indefinitely.
         state = CorrectionState::WAITING_FOR_EPOCH;
 
         RCLCPP_INFO(
@@ -457,6 +577,17 @@ public:
             continuityOffset = Eigen::Isometry3d::Identity();
             continuityOffsetReleasePending = false;
             continuityRecoveryTracker.reset();
+            hasLastReferenceIncrementalPose = false;
+            referenceInstanceId.clear();
+            referenceGeneration = 0;
+            referenceEpoch = 0;
+            lastInputStamp = 0;
+            if (hasLastPublishedPose)
+            {
+                targetIsolationPending = true;
+                targetStableSamples = 0;
+                hasTargetStabilityReference = false;
+            }
             // Preserve the final legal odom pose across an in-process IMU
             // reset.  The first valid epoch after recovery will calculate a
             // fresh continuity offset against this pose.  A process restart
@@ -464,6 +595,8 @@ public:
             state = CorrectionState::WAITING_FOR_EPOCH;
             mappingAnchorsByStamp.clear();
             scanEventsByStamp.clear();
+            publishedOdomByStamp.clear();
+            lastEvaluatedTargetAnchorStamp = 0;
             return;
         }
 
@@ -501,6 +634,9 @@ public:
         const Eigen::Isometry3d & rawCurrent)
     {
         outputEpoch = message.correction_epoch;
+        // The continuous reference is maintained directly from timestamped
+        // EpochOdometry deltas before anchor matching. A normal optimization
+        // epoch therefore does not reset or modify it here.
         if (!hasLastPublishedPose)
         {
             continuityOffset = Eigen::Isometry3d::Identity();
@@ -560,9 +696,111 @@ public:
         if (faultLatched)
             return;
 
+        const int64_t stamp = stampToNanoseconds(message->header.stamp);
+        if (lastInputStamp > 0 && stamp <= lastInputStamp)
+        {
+            // Mapping anchors and 100 Hz epoch odometry use independent ROS
+            // callbacks, so an older epoch sample can arrive after a newer
+            // one. It must not advance the continuous reference or reset the
+            // recovery counter as though another 10 ms had elapsed.
+            RCLCPP_WARN_THROTTLE(
+                get_logger(), *get_clock(), 2000,
+                "TFUSION_STALE_EPOCH_SAMPLE stamp=%ld last_stamp=%ld; dropping",
+                static_cast<long>(stamp), static_cast<long>(lastInputStamp));
+            return;
+        }
+        double inputDt = 0.0;
+        if (lastInputStamp > 0)
+            inputDt = static_cast<double>(stamp - lastInputStamp) * 1e-9;
+        const bool inputGap = lastInputStamp > 0 && inputDt > 0.5;
+        inputDt = std::max(0.0, std::min(0.5, inputDt));
+
+        const Eigen::Isometry3d incrementalCurrent =
+            odomToAffine(message->odometry);
+        if (!hasContinuousOdomReference && hasLastPublishedPose)
+        {
+            continuousOdomReference = lastPublishedPose;
+            hasContinuousOdomReference = true;
+        }
+        Eigen::Isometry3d continuousOdomBeforeInputUpdate =
+            continuousOdomReference;
+        const bool sameReferenceStream =
+            hasLastReferenceIncrementalPose &&
+            message->instance_id == referenceInstanceId &&
+            message->generation == referenceGeneration &&
+            message->correction_epoch == referenceEpoch;
+        if (hasContinuousOdomReference)
+        {
+            if (sameReferenceStream && !inputGap)
+            {
+                const Eigen::Isometry3d incrementalDelta =
+                    lastReferenceIncrementalPose.inverse() * incrementalCurrent;
+                const Eigen::Isometry3d updatedContinuousOdomReference =
+                    lio_sam::rigidizedTransform(
+                        continuousOdomReference * incrementalDelta);
+                if (lio_sam::isRigidTransform(incrementalDelta) &&
+                    lio_sam::isRigidTransform(updatedContinuousOdomReference))
+                {
+                    continuousOdomReference = updatedContinuousOdomReference;
+                }
+                else
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_REFERENCE_QUARANTINED reason=non_rigid_delta; "
+                        "holding the last valid continuous odom reference");
+                    targetIsolationPending = true;
+                    targetStableSamples = 0;
+                    hasTargetStabilityReference = false;
+                    hasLastReferenceIncrementalPose = false;
+                }
+            }
+            else if (hasLastLegalTwist)
+            {
+                const Eigen::Isometry3d predictedContinuousOdomReference =
+                    predictContinuousOdomReference(inputDt);
+                if (lio_sam::isRigidTransform(
+                        predictedContinuousOdomReference))
+                {
+                    continuousOdomReference =
+                        predictedContinuousOdomReference;
+                }
+                else
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_REFERENCE_QUARANTINED "
+                        "reason=non_rigid_prediction; holding the last valid "
+                        "continuous odom reference");
+                    targetIsolationPending = true;
+                    targetStableSamples = 0;
+                    hasTargetStabilityReference = false;
+                    hasLastReferenceIncrementalPose = false;
+                }
+            }
+        }
+        lastReferenceIncrementalPose = incrementalCurrent;
+        hasLastReferenceIncrementalPose = true;
+        referenceInstanceId = message->instance_id;
+        referenceGeneration = message->generation;
+        referenceEpoch = message->correction_epoch;
+        lastInputStamp = stamp;
+        if (inputGap)
+        {
+            targetIsolationPending = true;
+            targetStableSamples = 0;
+            hasTargetStabilityReference = false;
+        }
+
         if (!sameIdentity(message->instance_id, message->generation, activeAnchor) ||
             message->correction_epoch != activeAnchor.epoch)
         {
+            // The independent reference above still consumes monotonic source
+            // deltas while the matching optimized anchor is unavailable. It
+            // is not advanced a second time here.
+            targetIsolationPending = true;
+            targetStableSamples = 0;
+            hasTargetStabilityReference = false;
             state = CorrectionState::WAITING_FOR_EPOCH;
             RCLCPP_WARN_THROTTLE(
                 get_logger(), *get_clock(), 2000,
@@ -574,17 +812,32 @@ public:
             return;
         }
 
-        const Eigen::Isometry3d incrementalCurrent =
-            odomToAffine(message->odometry);
         const Eigen::Isometry3d rawCurrent = activeAnchor.optimizedPose *
             activeAnchor.correctedIncrementalPose.inverse() * incrementalCurrent;
-        if (outputEpoch != message->correction_epoch)
+        const bool epochChanged = outputEpoch != message->correction_epoch;
+        if (epochChanged)
             beginEpoch(*message, rawCurrent);
 
         double dt = 0.01;
-        const int64_t stamp = stampToNanoseconds(message->header.stamp);
         if (lastPublishedStamp > 0 && stamp > lastPublishedStamp)
             dt = static_cast<double>(stamp - lastPublishedStamp) * 1e-9;
+        const bool outputGap = lastPublishedStamp > 0 && dt > 0.5;
+        dt = std::max(0.0, std::min(0.5, dt));
+        if (outputGap)
+        {
+            targetIsolationPending = true;
+            targetStableSamples = 0;
+            hasTargetStabilityReference = false;
+        }
+
+        if (!hasContinuousOdomReference)
+        {
+            continuousOdomReference = hasLastPublishedPose ?
+                predictFromLastLegalMotion(dt) : rawCurrent;
+            hasContinuousOdomReference = true;
+            continuousOdomBeforeInputUpdate = continuousOdomReference;
+        }
+
         if (state == CorrectionState::RELEASING_SMALL &&
             (activeAnchor.accepted || continuityOffsetReleasePending))
             releaseSmallOffset(rawCurrent, dt);
@@ -648,6 +901,20 @@ public:
                         strongViolation ? "strong_samples" : "invalid_samples");
                     return;
                 }
+                // Do not let an invalid raw sample contaminate the separate
+                // timestamp-aligned target reference.  Continue from the
+                // last legal motion until three valid samples recover.
+                continuousOdomReference = continuousOdomBeforeInputUpdate;
+                if (hasContinuousOdomReference && hasLastLegalTwist)
+                {
+                    const Eigen::Isometry3d predictedContinuousOdomReference =
+                        predictContinuousOdomReference(dt);
+                    continuousOdomReference = predictedContinuousOdomReference;
+                }
+                hasLastReferenceIncrementalPose = false;
+                targetIsolationPending = true;
+                targetStableSamples = 0;
+                hasTargetStabilityReference = false;
                 candidate = predictFromLastLegalMotion(dt);
                 publishMapCorrection = false;
                 usingContinuityPrediction = true;
@@ -664,6 +931,17 @@ public:
                 }
                 if (!recovery.recovered)
                 {
+                    continuousOdomReference = continuousOdomBeforeInputUpdate;
+                    if (hasContinuousOdomReference && hasLastLegalTwist)
+                    {
+                        const Eigen::Isometry3d predictedContinuousOdomReference =
+                            predictContinuousOdomReference(dt);
+                        continuousOdomReference = predictedContinuousOdomReference;
+                    }
+                    hasLastReferenceIncrementalPose = false;
+                    targetIsolationPending = true;
+                    targetStableSamples = 0;
+                    hasTargetStabilityReference = false;
                     candidate = predictFromLastLegalMotion(dt);
                     publishMapCorrection = false;
                     usingContinuityPrediction = true;
@@ -719,33 +997,168 @@ public:
             outputYawStep = std::abs(yawOf(publishedDelta));
         }
 
-        if (publishMapCorrection)
+        // WAITING_FOR_EPOCH describes an incomplete timestamp/anchor pairing,
+        // not a rejected scan correction. Publishing accepted=false here
+        // would turn a recoverable callback-order gap into a navigation fault.
+        // Keep odometry continuous, isolate the target, and wait for the next
+        // complete epoch instead.
+        if (state == CorrectionState::WAITING_FOR_EPOCH)
         {
-            const Eigen::Isometry3d lioMapToOdomTarget =
-                rawCurrent * candidate.inverse();
-            const auto correctionTransform =
-                tf2::eigenToTransform(lioMapToOdomTarget);
-            multi_map_navigation_msgs::msg::LioMapOdomCorrection correction;
-            correction.header = message->header;
-            correction.header.frame_id = "lio_map";
-            correction.instance_id = message->instance_id;
-            correction.generation = message->generation;
-            correction.correction_epoch = message->correction_epoch;
-            correction.lio_map_to_odom_target = correctionTransform.transform;
-            correction.translation_residual =
-                activeAnchor.translationResidual;
-            correction.yaw_residual = activeAnchor.yawResidual;
-            correction.accepted =
-                state == CorrectionState::STABLE ||
-                state == CorrectionState::RELEASING_SMALL;
-            if (state == CorrectionState::REJECTED_LARGE)
-                correction.state = correction.STATE_LARGE_REJECTED;
-            else if (state == CorrectionState::CONTINUITY_FAULT)
-                correction.state = correction.STATE_CONTINUITY_FAULT;
+            publishMapCorrection = false;
+            targetIsolationPending = true;
+            targetStableSamples = 0;
+            hasTargetStabilityReference = false;
+        }
+
+        // Record the final continuity-limited pose that this callback will
+        // publish.  Map->odom must be based on this public odom trajectory,
+        // not on the independent reference used by the recovery logic.
+        storePublishedOdomSample(
+            stamp, message->instance_id, message->generation, candidate);
+
+        if (publishMapCorrection &&
+            activeAnchor.stamp != lastEvaluatedTargetAnchorStamp)
+        {
+            Eigen::Isometry3d publishedOdomAtAnchor =
+                Eigen::Isometry3d::Identity();
+            const bool hasTimestampAlignedPublishedOdom = publishedOdomAt(
+                activeAnchor.stamp, activeAnchor, publishedOdomAtAnchor);
+            const double targetAgeSec =
+                (get_clock()->now() -
+                 rclcpp::Time(
+                     activeAnchor.stamp,
+                     get_clock()->get_clock_type())).seconds();
+            const bool targetInputsRigid =
+                lio_sam::isRigidTransform(activeAnchor.optimizedPose) &&
+                hasTimestampAlignedPublishedOdom &&
+                lio_sam::isRigidTransform(publishedOdomAtAnchor);
+            const Eigen::Isometry3d lioMapToOdomTarget = targetInputsRigid ?
+                lio_sam::mapOdomTargetFromPublishedOdom(
+                    activeAnchor.optimizedPose, publishedOdomAtAnchor) :
+                Eigen::Isometry3d::Identity();
+
+            RCLCPP_DEBUG_THROTTLE(
+                get_logger(), *get_clock(), 200,
+                "TFUSION_TARGET_TRACE epoch=%llu raw=(%.6f,%.6f,%.6f,%.6f) "
+                "published_odom=(%.6f,%.6f,%.6f,%.6f) "
+                "target=(%.6f,%.6f,%.6f,%.6f) isolation=%s",
+                static_cast<unsigned long long>(outputEpoch),
+                activeAnchor.optimizedPose.translation().x(),
+                activeAnchor.optimizedPose.translation().y(),
+                activeAnchor.optimizedPose.translation().z(),
+                yawOf(activeAnchor.optimizedPose),
+                publishedOdomAtAnchor.translation().x(),
+                publishedOdomAtAnchor.translation().y(),
+                publishedOdomAtAnchor.translation().z(),
+                yawOf(publishedOdomAtAnchor),
+                lioMapToOdomTarget.translation().x(),
+                lioMapToOdomTarget.translation().y(),
+                lioMapToOdomTarget.translation().z(),
+                yawOf(lioMapToOdomTarget),
+                targetIsolationPending ? "true" : "false");
+
+            bool targetReady = targetInputsRigid &&
+                targetAgeSec >= -0.5 && targetAgeSec <= 0.5;
+            if (!targetReady)
+            {
+                if (!hasTimestampAlignedPublishedOdom)
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_TARGET_QUARANTINED reason=no timestamp-aligned "
+                        "published odom; anchor_stamp=%.9f; holding map->odom",
+                        static_cast<double>(activeAnchor.stamp) * 1e-9);
+                }
+                else if (!targetInputsRigid)
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_TARGET_QUARANTINED reason=non_rigid_input; "
+                        "holding map->odom");
+                }
+                else
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_TARGET_QUARANTINED age=%.3f s; "
+                        "holding map->odom",
+                        targetAgeSec);
+                }
+                targetIsolationPending = true;
+                targetStableSamples = 0;
+                hasTargetStabilityReference = false;
+            }
+            else if (targetIsolationPending)
+            {
+                if (!hasTargetStabilityReference)
+                {
+                    targetStabilityReference = lioMapToOdomTarget;
+                    hasTargetStabilityReference = true;
+                    targetStableSamples = 1;
+                }
+                else if (targetIsStable(
+                             targetStabilityReference, lioMapToOdomTarget))
+                {
+                    targetStabilityReference = lioMapToOdomTarget;
+                    ++targetStableSamples;
+                }
+                else
+                {
+                    targetStabilityReference = lioMapToOdomTarget;
+                    targetStableSamples = 1;
+                }
+                targetReady = targetStableSamples >= 3;
+                if (!targetReady)
+                {
+                    RCLCPP_WARN_THROTTLE(
+                        get_logger(), *get_clock(), 2000,
+                        "TFUSION_TARGET_QUARANTINED stable_samples=%zu/3; "
+                        "holding map->odom",
+                        targetStableSamples);
+                }
+                else
+                {
+                    targetIsolationPending = false;
+                    hasTargetStabilityReference = false;
+                    targetStableSamples = 0;
+                }
+            }
+
+            if (targetReady)
+            {
+                lastEvaluatedTargetAnchorStamp = activeAnchor.stamp;
+                const auto correctionTransform =
+                    tf2::eigenToTransform(lioMapToOdomTarget);
+                multi_map_navigation_msgs::msg::LioMapOdomCorrection correction;
+                correction.header.stamp = rclcpp::Time(activeAnchor.stamp);
+                correction.header.frame_id = "lio_map";
+                correction.instance_id = message->instance_id;
+                correction.generation = message->generation;
+                correction.correction_epoch = message->correction_epoch;
+                correction.lio_map_to_odom_target = correctionTransform.transform;
+                correction.translation_residual =
+                    activeAnchor.translationResidual;
+                correction.yaw_residual = activeAnchor.yawResidual;
+                correction.accepted =
+                    state == CorrectionState::STABLE ||
+                    state == CorrectionState::RELEASING_SMALL;
+                if (state == CorrectionState::REJECTED_LARGE)
+                    correction.state = correction.STATE_LARGE_REJECTED;
+                else if (state == CorrectionState::CONTINUITY_FAULT)
+                    correction.state = correction.STATE_CONTINUITY_FAULT;
+                else
+                    correction.state = correction.STATE_SMALL_ACCEPTED;
+                correction.reason = stateName(state);
+                pubMapOdomCorrection->publish(correction);
+            }
             else
-                correction.state = correction.STATE_SMALL_ACCEPTED;
-            correction.reason = stateName(state);
-            pubMapOdomCorrection->publish(correction);
+            {
+                // Missing an upper interpolation sample can become resolvable
+                // on the next IMU callback. Other inputs were fully evaluated.
+                if (hasTimestampAlignedPublishedOdom)
+                    lastEvaluatedTargetAnchorStamp = activeAnchor.stamp;
+                publishMapCorrection = false;
+            }
         }
 
         auto transform = tf2::eigenToTransform(candidate);
@@ -835,12 +1248,23 @@ class IMUPreintegration : public ParamServer
 {
 public:
 
+    struct PendingOdometry
+    {
+        nav_msgs::msg::Odometry message;
+        int64_t enqueueSteadyNs = 0;
+        std::size_t imuDepthAtEnqueue = 0;
+        std::size_t odomDepthAtEnqueue = 0;
+    };
+
     std::mutex pendingMutex_;
     std::condition_variable pendingCv_;
     std::deque<sensor_msgs::msg::Imu> pendingImu_;
-    std::deque<nav_msgs::msg::Odometry> pendingOdometry_;
+    std::deque<PendingOdometry> pendingOdometry_;
     std::thread workerThread_;
     bool workerRunning_ = true;
+    bool enablePipelineTiming_ = false;
+    int maxConsecutiveImuBeforeCorrection_ = 0;
+    std::size_t consecutiveImuSinceCorrection_ = 0;
 
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr subImu;
     rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr subOdometry;
@@ -853,6 +1277,7 @@ public:
         pubEpochOdometry;
     rclcpp::Publisher<multi_map_navigation_msgs::msg::LioCorrectionEvent>::SharedPtr
         pubCorrectionEvent;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubPipelineTiming;
     rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr pubReady;
     rclcpp::Publisher<multi_map_navigation_msgs::msg::LioReadiness>::SharedPtr
         pubReadiness;
@@ -923,9 +1348,32 @@ public:
     gtsam::Pose3 imu2Lidar = gtsam::Pose3(gtsam::Rot3(1, 0, 0, 0), gtsam::Point3(-extTrans.x(), -extTrans.y(), -extTrans.z()));
     gtsam::Pose3 lidar2Imu = gtsam::Pose3(gtsam::Rot3(1, 0, 0, 0), gtsam::Point3(extTrans.x(), extTrans.y(), extTrans.z()));
 
+    static int64_t steadyNowNanoseconds()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void publishPipelineTiming(const std::string & payload) const
+    {
+        if (!enablePipelineTiming_ || !pubPipelineTiming)
+            return;
+        std_msgs::msg::String message;
+        message.data = payload;
+        pubPipelineTiming->publish(message);
+    }
+
     IMUPreintegration(const rclcpp::NodeOptions & options) :
             ParamServer("lio_sam_imu_preintegration", options)
     {
+        declare_parameter("enablePipelineTiming", false);
+        get_parameter("enablePipelineTiming", enablePipelineTiming_);
+        declare_parameter("maxConsecutiveImuBeforeCorrection", 0);
+        get_parameter(
+            "maxConsecutiveImuBeforeCorrection",
+            maxConsecutiveImuBeforeCorrection_);
+        maxConsecutiveImuBeforeCorrection_ = std::max(
+            0, maxConsecutiveImuBeforeCorrection_);
         declare_parameter("imuMaxGapSec", 0.2);
         get_parameter("imuMaxGapSec", maxContinuousImuGap_);
         if (maxContinuousImuGap_ < 0.0)
@@ -989,6 +1437,8 @@ public:
         pubCorrectionEvent =
             create_publisher<multi_map_navigation_msgs::msg::LioCorrectionEvent>(
                 "lio_sam/correction_event", rclcpp::QoS(100).reliable());
+        pubPipelineTiming = create_publisher<std_msgs::msg::String>(
+            "lio_sam/pipeline_timing", rclcpp::QoS(1000).reliable());
         auto legacyReadyQos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable();
         pubReady = create_publisher<std_msgs::msg::Bool>(
             "lio_sam/imu_preintegration_ready", legacyReadyQos);
@@ -1072,6 +1522,19 @@ public:
         const double speedKmh = static_cast<double>(message->cur_speed);
         vehicleStationaryHistory_.add(
             stampToNanoseconds(message->header.stamp), speedKmh);
+        if (enablePipelineTiming_)
+        {
+            std::ostringstream stream;
+            stream << "{\"stage\":\"vehicle_input\",\"stamp_ns\":"
+                   << stampToNanoseconds(message->header.stamp)
+                   << ",\"steady_ns\":" << steadyNowNanoseconds()
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"speed_kmh\":";
+            if (std::isfinite(speedKmh)) stream << speedKmh;
+            else stream << "null";
+            stream << "}";
+            publishPipelineTiming(stream.str());
+        }
     }
 
     lio_sam::VehicleStationaryDecision vehicleStationaryDecision(
@@ -1100,6 +1563,20 @@ public:
             static_cast<long>(decision.sample_stamp_ns),
             decision.speed_kmh,
             decision.reason);
+        if (enablePipelineTiming_)
+        {
+            std::ostringstream stream;
+            stream << "{\"stage\":\"zero_velocity_decision\",\"stamp_ns\":"
+                   << correction_stamp_ns
+                   << ",\"steady_ns\":" << steadyNowNanoseconds()
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"applied\":" << (decision.stationary ? "true" : "false")
+                   << ",\"sample_stamp_ns\":" << decision.sample_stamp_ns
+                   << ",\"sample_age_ms\":"
+                   << (correction_stamp_ns - decision.sample_stamp_ns) * 1e-6
+                   << ",\"reason\":\"" << decision.reason << "\"}";
+            publishPipelineTiming(stream.str());
+        }
     }
 
     ~IMUPreintegration() override
@@ -1148,6 +1625,21 @@ public:
         event.arrival_delay_sec =
             (now() - rclcpp::Time(event.header.stamp)).seconds();
         pubCorrectionEvent->publish(event);
+        if (enablePipelineTiming_)
+        {
+            const int64_t stamp = stampToNanoseconds(event.header.stamp);
+            std::ostringstream stream;
+            stream << "{\"stage\":\"final_event_published\","
+                   << "\"stamp_ns\":" << stamp
+                   << ",\"epoch\":" << epoch
+                   << ",\"steady_ns\":" << steadyNowNanoseconds()
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"arrival_delay_sec\":"
+                   << event.arrival_delay_sec
+                   << ",\"accepted\":"
+                   << (event.accepted ? "true" : "false") << "}";
+            publishPipelineTiming(stream.str());
+        }
     }
 
     static geometry_msgs::msg::Pose gtsamPoseToMessage(
@@ -1193,6 +1685,22 @@ public:
 
         const int64_t stamp = stampToNanoseconds(message->header.stamp);
         std::lock_guard<std::mutex> lock(correctionDiagnosticMutex_);
+        if (enablePipelineTiming_)
+        {
+            const bool epochAlreadyAvailable =
+                epochByCorrectionStamp_.find(stamp) !=
+                epochByCorrectionStamp_.end();
+            std::ostringstream stream;
+            stream << "{\"stage\":\"raw_event_received\","
+                   << "\"stamp_ns\":" << stamp
+                   << ",\"steady_ns\":" << steadyNowNanoseconds()
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"epoch_already_available\":"
+                   << (epochAlreadyAvailable ? "true" : "false")
+                   << ",\"pending_event_count\":"
+                   << pendingCorrectionEvents_.size() << "}";
+            publishPipelineTiming(stream.str());
+        }
         // Every mapping incremental odometry sample is still a correction input
         // to IMU preintegration when scan-to-map was skipped. Keep those events
         // paired with the successful repropagation epoch; rejected LOOP/GPS
@@ -1231,6 +1739,22 @@ public:
             gtsamPoseToMessage(correctedIncrementalPose);
 
         const auto range = pendingCorrectionEvents_.equal_range(stamp);
+        const std::size_t matchingPendingEvents =
+            static_cast<std::size_t>(std::distance(range.first, range.second));
+        if (enablePipelineTiming_)
+        {
+            std::ostringstream stream;
+            stream << "{\"stage\":\"epoch_finalized\","
+                   << "\"stamp_ns\":" << stamp
+                   << ",\"epoch\":" << epoch
+                   << ",\"steady_ns\":" << steadyNowNanoseconds()
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"matching_pending_events\":"
+                   << matchingPendingEvents
+                   << ",\"pending_event_count\":"
+                   << pendingCorrectionEvents_.size() << "}";
+            publishPipelineTiming(stream.str());
+        }
         for (auto it = range.first; it != range.second; ++it)
         {
             auto event = it->second;
@@ -1278,9 +1802,11 @@ public:
         while (true)
         {
             sensor_msgs::msg::Imu imu;
-            nav_msgs::msg::Odometry odometry;
+            PendingOdometry pendingOdometry;
             bool processImuSample = false;
             bool processOdometrySample = false;
+            std::size_t consecutiveImuBeforeCorrection = 0;
+            int64_t dequeueSteadyNs = 0;
 
             {
                 std::unique_lock<std::mutex> lock(pendingMutex_);
@@ -1292,16 +1818,29 @@ public:
                 if (!workerRunning_)
                     break;
 
-                if (!pendingImu_.empty())
+                const bool correctionReady = !pendingOdometry_.empty() &&
+                    lastInputImuTime_ >= 0 &&
+                    lastInputImuTime_ >= stamp2Sec(
+                        pendingOdometry_.front().message.header.stamp);
+                const bool forceReadyCorrection =
+                    maxConsecutiveImuBeforeCorrection_ > 0 &&
+                    consecutiveImuSinceCorrection_ >=
+                        static_cast<std::size_t>(
+                            maxConsecutiveImuBeforeCorrection_) &&
+                    correctionReady;
+
+                if (!pendingImu_.empty() && !forceReadyCorrection)
                 {
                     imu = std::move(pendingImu_.front());
                     pendingImu_.pop_front();
                     processImuSample = true;
+                    ++consecutiveImuSinceCorrection_;
                 }
                 else if (!pendingOdometry_.empty())
                 {
                     const double correctionTime =
-                        stamp2Sec(pendingOdometry_.front().header.stamp);
+                        stamp2Sec(
+                            pendingOdometry_.front().message.header.stamp);
                     if (lastInputImuTime_ < 0 || lastInputImuTime_ < correctionTime)
                     {
                         pendingCv_.wait(lock, [this]() {
@@ -1309,16 +1848,64 @@ public:
                         });
                         continue;
                     }
-                    odometry = std::move(pendingOdometry_.front());
+                    pendingOdometry = std::move(pendingOdometry_.front());
                     pendingOdometry_.pop_front();
                     processOdometrySample = true;
+                    consecutiveImuBeforeCorrection =
+                        consecutiveImuSinceCorrection_;
+                    consecutiveImuSinceCorrection_ = 0;
+                    dequeueSteadyNs = steadyNowNanoseconds();
                 }
             }
 
             if (processImuSample)
                 processImu(imu);
             else if (processOdometrySample)
-                processOdometry(odometry);
+            {
+                const int64_t processingStartNs = steadyNowNanoseconds();
+                processOdometry(pendingOdometry.message);
+                const int64_t processingEndNs = steadyNowNanoseconds();
+                if (enablePipelineTiming_)
+                {
+                    const auto & stamp = pendingOdometry.message.header.stamp;
+                    const int64_t stampNs =
+                        static_cast<int64_t>(stamp.sec) * 1000000000LL +
+                        stamp.nanosec;
+                    std::size_t imuDepthAfter = 0;
+                    std::size_t odomDepthAfter = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(pendingMutex_);
+                        imuDepthAfter = pendingImu_.size();
+                        odomDepthAfter = pendingOdometry_.size();
+                    }
+                    std::ostringstream stream;
+                    stream << "{\"stage\":\"imu_worker_summary\","
+                           << "\"stamp_ns\":" << stampNs
+                           << ",\"steady_ns\":" << processingEndNs
+                           << ",\"ros_now_ns\":" << now().nanoseconds()
+                           << ",\"enqueue_steady_ns\":"
+                           << pendingOdometry.enqueueSteadyNs
+                           << ",\"dequeue_steady_ns\":" << dequeueSteadyNs
+                           << ",\"processing_start_ns\":"
+                           << processingStartNs
+                           << ",\"processing_end_ns\":"
+                           << processingEndNs
+                           << ",\"queue_wait_ms\":"
+                           << (dequeueSteadyNs -
+                               pendingOdometry.enqueueSteadyNs) * 1e-6
+                           << ",\"processing_ms\":"
+                           << (processingEndNs - processingStartNs) * 1e-6
+                           << ",\"imu_depth_at_enqueue\":"
+                           << pendingOdometry.imuDepthAtEnqueue
+                           << ",\"odom_depth_at_enqueue\":"
+                           << pendingOdometry.odomDepthAtEnqueue
+                           << ",\"imu_depth_after\":" << imuDepthAfter
+                           << ",\"odom_depth_after\":" << odomDepthAfter
+                           << ",\"consecutive_imu_before_correction\":"
+                           << consecutiveImuBeforeCorrection << "}";
+                    publishPipelineTiming(stream.str());
+                }
+            }
         }
     }
 
@@ -1467,9 +2054,33 @@ public:
         if (fatalOptimizationFailure_.load())
             return;
 
+        int64_t enqueueSteadyNs = 0;
+        std::size_t imuDepthAtEnqueue = 0;
+        std::size_t odomDepthAtEnqueue = 0;
         {
             std::lock_guard<std::mutex> lock(pendingMutex_);
-            pendingOdometry_.push_back(*odomMsg);
+            PendingOdometry pending;
+            pending.message = *odomMsg;
+            pending.enqueueSteadyNs = steadyNowNanoseconds();
+            pending.imuDepthAtEnqueue = pendingImu_.size();
+            pending.odomDepthAtEnqueue = pendingOdometry_.size();
+            enqueueSteadyNs = pending.enqueueSteadyNs;
+            imuDepthAtEnqueue = pending.imuDepthAtEnqueue;
+            odomDepthAtEnqueue = pending.odomDepthAtEnqueue;
+            pendingOdometry_.push_back(std::move(pending));
+        }
+        if (enablePipelineTiming_)
+        {
+            const int64_t stamp = stampToNanoseconds(odomMsg->header.stamp);
+            std::ostringstream stream;
+            stream << "{\"stage\":\"correction_enqueued\","
+                   << "\"stamp_ns\":" << stamp
+                   << ",\"steady_ns\":" << enqueueSteadyNs
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"imu_depth\":" << imuDepthAtEnqueue
+                   << ",\"odom_depth_before\":" << odomDepthAtEnqueue
+                   << "}";
+            publishPipelineTiming(stream.str());
         }
         pendingCv_.notify_one();
     }
@@ -2013,7 +2624,7 @@ public:
         auto odometry = nav_msgs::msg::Odometry();
         odometry.header.stamp = thisImu.header.stamp;
         odometry.header.frame_id = mappingFrame;
-        odometry.child_frame_id = "lio_map_imu";
+        odometry.child_frame_id = lidarFrame;
 
         // 坐标变换至Lidar坐标系 transform imu pose to ldiar
         gtsam::Pose3 imuPose = gtsam::Pose3(currentState.quaternion(), currentState.position());
@@ -2027,12 +2638,19 @@ public:
         odometry.pose.pose.orientation.z = lidarPose.rotation().toQuaternion().z();
         odometry.pose.pose.orientation.w = lidarPose.rotation().toQuaternion().w();
         
-        odometry.twist.twist.linear.x = currentState.velocity().x();
-        odometry.twist.twist.linear.y = currentState.velocity().y();
-        odometry.twist.twist.linear.z = currentState.velocity().z();
-        odometry.twist.twist.angular.x = thisImu.angular_velocity.x + prevBiasOdom.gyroscope().x();
-        odometry.twist.twist.angular.y = thisImu.angular_velocity.y + prevBiasOdom.gyroscope().y();
-        odometry.twist.twist.angular.z = thisImu.angular_velocity.z + prevBiasOdom.gyroscope().z();
+        const auto lidarTwist = lio_sam::lidarLocalTwistAtLidarOrigin(
+            currentState.velocity(), lidarPose.rotation(),
+            gtsam::Vector3(
+                thisImu.angular_velocity.x,
+                thisImu.angular_velocity.y,
+                thisImu.angular_velocity.z),
+            prevBiasOdom, imu2Lidar.translation());
+        odometry.twist.twist.linear.x = lidarTwist.linear.x();
+        odometry.twist.twist.linear.y = lidarTwist.linear.y();
+        odometry.twist.twist.linear.z = lidarTwist.linear.z();
+        odometry.twist.twist.angular.x = lidarTwist.angular.x();
+        odometry.twist.twist.angular.y = lidarTwist.angular.y();
+        odometry.twist.twist.angular.z = lidarTwist.angular.z();
         multi_map_navigation_msgs::msg::EpochOdometry epochOdometry;
         epochOdometry.header = odometry.header;
         epochOdometry.instance_id = readinessInstanceId_;

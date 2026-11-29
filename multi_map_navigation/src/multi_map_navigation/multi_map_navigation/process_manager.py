@@ -85,9 +85,7 @@ class ProcessManagerNode(Node):
                 'liosam_required_processes',
                 [
                     'lio_sam_imuPreintegration',
-                    'lio_sam_imageProjection',
-                    'lio_sam_featureExtraction',
-                    'lio_sam_mapOptimization',
+                    '/lib/lio_sam/lio_sam_frontend',
                 ])),
         }
         self.required_nodes = {
@@ -102,6 +100,7 @@ class ProcessManagerNode(Node):
                     '/bt_navigator',
                     '/waypoint_follower',
                     '/velocity_smoother',
+                    '/collision_monitor',
                     '/map_server',
                     '/lifecycle_manager_navigation',
                     '/lifecycle_manager_localization',
@@ -134,6 +133,7 @@ class ProcessManagerNode(Node):
                 '/bt_navigator',
                 '/waypoint_follower',
                 '/velocity_smoother',
+                '/collision_monitor',
             ]))
 
         map_params = config.get('maps', {}).get('ros__parameters', {})
@@ -834,6 +834,8 @@ class ProcessManagerNode(Node):
         if process_name == 'liosam':
             return any(name in command for name in (
                 'lio_sam_imuPreintegration',
+                '/lib/lio_sam/lio_sam_frontend',
+                'lio_sam_frontend_container',
                 'lio_sam_imageProjection',
                 'lio_sam_featureExtraction',
                 'lio_sam_mapOptimization',

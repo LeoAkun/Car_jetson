@@ -1,5 +1,7 @@
+import math
 import threading
 
+from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Pose
 from multi_map_navigation.map_odom_authority import MapOdomAuthority
 from multi_map_navigation_msgs.msg import (
@@ -31,6 +33,33 @@ class FakePublisher:
         self.messages.append(message)
 
 
+class FakeTime:
+    def __init__(self, nanoseconds):
+        self.nanoseconds = nanoseconds
+
+    def to_msg(self):
+        message = Time()
+        message.sec = self.nanoseconds // 1_000_000_000
+        message.nanosec = self.nanoseconds % 1_000_000_000
+        return message
+
+
+class FakeClock:
+    def __init__(self, nanoseconds):
+        self._nanoseconds = nanoseconds
+
+    def now(self):
+        return FakeTime(self._nanoseconds)
+
+
+class FakeBroadcaster:
+    def __init__(self):
+        self.transforms = []
+
+    def sendTransform(self, transform):
+        self.transforms.append(transform)
+
+
 def make_authority():
     node = MapOdomAuthority.__new__(MapOdomAuthority)
     node._lock = threading.RLock()
@@ -46,11 +75,18 @@ def make_authority():
     node._last_correction_epoch = 0
     node._rejected_correction_epochs = set()
     node._dynamic_fault_latched = False
-    node._last_update_ns = 0
+    node._correction_guard_degraded = False
+    node._stationary_relocalization_latched = False
+    node._correction_guard_reason = ''
     node._footprint_checkers = {}
     node._latest_odom_base = None
+    node._vehicle_speed_mps = math.inf
+    node._vehicle_status_received_ns = 0
+    node._status_state = 'WAITING'
+    node._status_reason = 'test'
     node._map_directory = '/tmp'
     node._fault_pub = FakePublisher()
+    node._status_pub = FakePublisher()
     node.get_logger = lambda: FakeLogger()
     return node
 
@@ -84,14 +120,16 @@ def make_result(session_id='new-session', map_id='map-a', stamp=101):
 
 def make_correction(
         epoch=1, x=0.0, accepted=True, translation_residual=0.0,
-        state=None):
+        state=None, yaw=0.0, stamp_ns=200):
     message = LioMapOdomCorrection()
     message.instance_id = 'lio-instance'
     message.generation = 7
     message.correction_epoch = epoch
-    message.header.stamp.nanosec = 200
+    message.header.stamp.sec = stamp_ns // 1_000_000_000
+    message.header.stamp.nanosec = stamp_ns % 1_000_000_000
     message.lio_map_to_odom_target.translation.x = x
-    message.lio_map_to_odom_target.rotation.w = 1.0
+    message.lio_map_to_odom_target.rotation.z = math.sin(yaw / 2.0)
+    message.lio_map_to_odom_target.rotation.w = math.cos(yaw / 2.0)
     message.translation_residual = translation_residual
     message.state = (
         message.STATE_SMALL_ACCEPTED if state is None else state)
@@ -234,7 +272,7 @@ def test_first_lio_correction_establishes_map_lio_without_tf_jump():
     assert node._active_lio_identity == ('lio-instance', 7)
 
 
-def test_small_next_epoch_becomes_rate_limited_target():
+def test_small_next_epoch_becomes_direct_target():
     node = make_authority()
     node.localization_session_callback(make_session(start=100))
     node.localization_result_callback(make_result(stamp=101))
@@ -245,16 +283,63 @@ def test_small_next_epoch_becomes_rate_limited_target():
     assert abs(node._target_map_odom[0][0] - 1.04) < 1e-9
 
 
-def test_transform_follow_rate_is_ten_centimeters_per_second():
-    identity = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
-    target = ((1.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+def test_publish_transform_applies_target_in_one_step():
+    node = make_authority()
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert node.lio_correction_callback(make_correction(epoch=2, x=0.0))
+    assert node.lio_correction_callback(make_correction(epoch=3, x=1.0))
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node._candidate_footprint_legal_locked = lambda _target: (True, '')
+    node._tf_broadcaster = FakeBroadcaster()
 
-    stepped = MapOdomAuthority._step_toward(identity, target, 0.1)
+    node.publish_transform()
 
-    assert abs(stepped[0][0] - 0.01) < 1e-9
+    assert abs(node._current_map_odom[0][0] - 2.0) < 1e-9
+    assert node._target_map_odom is None
+    assert abs(
+        node._tf_broadcaster.transforms[-1].transform.translation.x - 2.0
+    ) < 1e-9
 
 
-def test_accepted_medium_dynamic_correction_becomes_rate_limited_target():
+def test_publish_transform_applies_only_the_latest_pending_target():
+    node = make_authority()
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert node.lio_correction_callback(make_correction(epoch=2, x=0.0))
+    assert node.lio_correction_callback(make_correction(epoch=3, x=0.4))
+    assert node.lio_correction_callback(make_correction(epoch=4, x=0.8))
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node._candidate_footprint_legal_locked = lambda _target: (True, '')
+    node._tf_broadcaster = FakeBroadcaster()
+
+    node.publish_transform()
+
+    assert abs(node._current_map_odom[0][0] - 1.8) < 1e-9
+    assert node._target_map_odom is None
+
+
+def test_direct_target_is_rejected_when_final_footprint_is_illegal():
+    node = make_authority()
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert node.lio_correction_callback(make_correction(epoch=2, x=0.0))
+    assert node.lio_correction_callback(make_correction(epoch=3, x=1.0))
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node._candidate_footprint_legal_locked = (
+        lambda _target: (False, 'occupied static footprint'))
+    node._tf_broadcaster = FakeBroadcaster()
+
+    node.publish_transform()
+
+    assert abs(node._current_map_odom[0][0] - 1.0) < 1e-9
+    assert node._target_map_odom is None
+    assert node._dynamic_fault_latched
+    assert node._fault_pub.messages[-1].data.startswith(
+        'MAP_ODOM_CORRECTION_FOOTPRINT_REJECTED:')
+
+
+def test_accepted_medium_dynamic_correction_becomes_direct_target():
     node = make_authority()
     node.localization_session_callback(make_session(start=100))
     node.localization_result_callback(make_result(stamp=101))
@@ -270,21 +355,112 @@ def test_accepted_medium_dynamic_correction_becomes_rate_limited_target():
     assert not node._fault_pub.messages
 
 
-def test_cumulative_target_backlog_is_not_treated_as_single_pose_jump():
+def test_cumulative_target_backlog_is_accepted_without_guarding_navigation():
     node = make_authority()
     node.localization_session_callback(make_session(start=100))
     node.localization_result_callback(make_result(stamp=101))
     assert node.lio_correction_callback(make_correction(epoch=2, x=0.0))
 
-    # This reproduces the latest real-vehicle failure: the accepted scan
-    # correction itself was only 4.29 cm, while the rate-limited map->odom
-    # target had accumulated a 34.31 cm backlog.
     assert node.lio_correction_callback(make_correction(
         epoch=19, x=0.3431, translation_residual=0.042856))
 
     assert abs(node._target_map_odom[0][0] - 1.3431) < 1e-9
+    assert not node._correction_guard_degraded
     assert not node._dynamic_fault_latched
     assert not node._fault_pub.messages
+
+
+def test_rotation_step_over_five_degrees_is_accepted_as_direct_target():
+    node = make_authority()
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert node.lio_correction_callback(make_correction(epoch=2))
+
+    assert node.lio_correction_callback(make_correction(
+        epoch=3, yaw=math.radians(5.1)))
+
+    _, rotation, _ = node._planar_transform_distance(
+        node._current_map_odom, node._target_map_odom)
+    assert abs(rotation - math.radians(5.1)) < 1e-9
+    assert not node._correction_guard_degraded
+    assert not node._dynamic_fault_latched
+    assert not node._fault_pub.messages
+
+
+def test_correction_older_than_half_second_is_dropped_into_degraded():
+    node = make_authority()
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+
+    assert not node.lio_correction_callback(make_correction(
+        epoch=2, stamp_ns=400_000_000))
+
+    assert node._correction_guard_degraded
+    assert node._target_map_odom is None
+    assert not node._dynamic_fault_latched
+    assert not node._fault_pub.messages
+    assert 'age' in node._correction_guard_reason
+
+
+def test_correction_age_guard_requires_stationary_relocalization():
+    node = make_authority()
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert not node.lio_correction_callback(make_correction(
+        epoch=2, x=0.31, stamp_ns=400_000_000))
+    assert node._correction_guard_degraded
+
+    assert not node.lio_correction_callback(make_correction(
+        epoch=3, x=0.05, stamp_ns=1_000_000_000))
+    assert not node.lio_correction_callback(make_correction(
+        epoch=4, x=0.05, stamp_ns=1_000_000_000))
+
+    assert node._correction_guard_degraded
+    assert node._target_map_odom is None
+    assert node._stationary_relocalization_latched
+
+
+def test_guarded_map_odom_only_recovers_from_stationary_relocalization():
+    node = make_authority()
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node._candidate_footprint_legal_locked = lambda _target: (True, '')
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert node.lio_correction_callback(make_correction(
+        epoch=2, x=0.0, stamp_ns=1_000_000_000))
+    assert not node.lio_correction_callback(make_correction(
+        epoch=3, x=0.31, stamp_ns=400_000_000))
+
+    node._vehicle_speed_mps = 0.2
+    node._vehicle_status_received_ns = 1_000_000_000
+    node.localization_result_callback(make_result(stamp=201))
+    assert node._correction_guard_degraded
+    assert node._status_pub.messages[-1].data.startswith(
+        'RELOCALIZATION_REQUIRED:')
+
+    node._vehicle_speed_mps = 0.0
+    node.localization_result_callback(make_result(stamp=301))
+    assert not node._correction_guard_degraded
+    assert node._status_pub.messages[-1].data.startswith('ACTIVE:')
+
+
+def test_fresh_targets_do_not_release_correction_age_guard():
+    node = make_authority()
+    node.get_clock = lambda: FakeClock(1_000_000_000)
+    node.localization_session_callback(make_session(start=100))
+    node.localization_result_callback(make_result(stamp=101))
+    assert not node.lio_correction_callback(make_correction(
+        epoch=2, x=1.0, stamp_ns=400_000_000))
+
+    for epoch in (3, 4, 5):
+        assert not node.lio_correction_callback(
+            make_correction(
+                epoch=epoch, x=1.0, stamp_ns=1_000_000_000))
+
+    assert node._correction_guard_degraded
+    assert node._target_map_odom is None
 
 
 def test_large_rejected_correction_fault_is_cleared_by_new_localization():

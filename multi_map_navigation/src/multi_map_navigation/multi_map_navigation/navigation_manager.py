@@ -35,6 +35,7 @@ from tf2_ros import LookupException, ConnectivityException, ExtrapolationExcepti
 from multi_map_navigation.charging_navigation import ChargingNavigation
 from multi_map_navigation.stack_transaction_lock import StackTransactionLock
 from multi_map_navigation.static_footprint_gate import StaticMapFootprintChecker
+from yunle_msgs.msg import VehicleStatus
 
 
 def _quaternion_from_yaw(yaw):
@@ -104,6 +105,10 @@ class NavigationManager(ChargingNavigation, Node):
         self._latest_localization_result = None
         self._pending_localization_result = None
         self._startup_footprint_verified_session = ''
+        self._localization_motion_inhibited = False
+        self._localization_release_pending = False
+        self._vehicle_speed_mps = math.inf
+        self._vehicle_status_received_monotonic = 0.0
         self._static_footprint_checkers = {}
         self._startup_tf_buffer = tf2_ros.Buffer()
         self._startup_tf_listener = tf2_ros.TransformListener(
@@ -169,6 +174,20 @@ class NavigationManager(ChargingNavigation, Node):
             '/lio_sam/localization_fault',
             self.process_fault_callback,
             10,
+            callback_group=self.service_callback_group,
+        )
+        self.map_odom_status_sub = self.create_subscription(
+            String,
+            '/lio_sam/map_odom_status',
+            self.map_odom_status_callback,
+            10,
+            callback_group=self.service_callback_group,
+        )
+        self.vehicle_status_sub = self.create_subscription(
+            VehicleStatus,
+            '/vehicle_status',
+            self.vehicle_status_callback,
+            20,
             callback_group=self.service_callback_group,
         )
 
@@ -276,6 +295,12 @@ class NavigationManager(ChargingNavigation, Node):
 
         # 加锁，防止多线程同时改变同一个状态变量，读完自动解锁
         with self.state_lock:
+            if getattr(self, '_localization_motion_inhibited', False):
+                self.get_logger().error(
+                    '定位已降级并锁定运动，拒绝新导航任务；'
+                    '请在静止状态完成重定位')
+                self.publish_robot_state('fault')
+                return
             if getattr(self, '_navigation_cleanup_active', False):
                 self.get_logger().warn('导航堆栈清理中，忽略新航点列表')
                 return
@@ -323,6 +348,93 @@ class NavigationManager(ChargingNavigation, Node):
 
         # 开始导航序列
         self.start_navigation_sequence()
+
+    def _vehicle_is_stopped_locked(self):
+        age = time.monotonic() - getattr(
+            self, '_vehicle_status_received_monotonic', 0.0)
+        return (
+            0.0 <= age <= 0.5
+            and getattr(self, '_vehicle_speed_mps', math.inf) <= 0.01
+        )
+
+    def vehicle_status_callback(self, message: VehicleStatus):
+        speed_kmh = float(message.cur_speed)
+        with self.state_lock:
+            self._vehicle_speed_mps = (
+                abs(speed_kmh) / 3.6 if math.isfinite(speed_kmh) else math.inf)
+            self._vehicle_status_received_monotonic = time.monotonic()
+            if (getattr(self, '_localization_release_pending', False)
+                    and self._vehicle_is_stopped_locked()):
+                self._localization_motion_inhibited = False
+                self._localization_release_pending = False
+                released = True
+            else:
+                released = False
+        if released:
+            self.get_logger().info(
+                '车辆静止且重定位已验收，解除新任务禁止；'
+                '不自动恢复旧导航目标')
+            self.publish_robot_state('idle')
+
+    def map_odom_status_callback(self, message: String):
+        """Latch motion on localization degradation without killing LIO."""
+        state = message.data.split(':', 1)[0].strip().upper()
+        if state in ('DEGRADED', 'RELOCALIZATION_REQUIRED'):
+            with self.state_lock:
+                already_inhibited = getattr(
+                    self, '_localization_motion_inhibited', False)
+                self._localization_motion_inhibited = True
+                self._localization_release_pending = False
+                self._navigation_generation = getattr(
+                    self, '_navigation_generation', 0) + 1
+                self._active_goal_token = None
+                goal_handle = self.current_goal_handle
+                self.current_goal_handle = None
+                self.is_navigating = False
+                self.is_map_switching = False
+                self.pending_replan_endpoints = None
+                self.waypoint_list = None
+                self.current_waypoint_index = 0
+                self._reset_stack_recovery()
+            if already_inhibited:
+                return
+            self.get_logger().error(
+                '定位状态降级，已锁定运动并取消当前Nav2目标，'
+                '保留LIO与定位进程供诊断和重定位: '
+                f'{message.data}')
+            self.stop_docking_for_fault()
+            self.publish_robot_state('fault')
+            if goal_handle is not None:
+                try:
+                    goal_handle.cancel_goal_async()
+                except Exception as exc:
+                    self.get_logger().warning(
+                        f'定位降级时取消Nav2目标失败: {exc}')
+            stop = Twist()
+            for _ in range(3):
+                self.emergency_cmd_vel_pub.publish(stop)
+            return
+
+        if state == 'ACTIVE':
+            with self.state_lock:
+                if not getattr(self, '_localization_motion_inhibited', False):
+                    return
+                if self._vehicle_is_stopped_locked():
+                    self._localization_motion_inhibited = False
+                    self._localization_release_pending = False
+                    released = True
+                else:
+                    self._localization_release_pending = True
+                    released = False
+            if released:
+                self.get_logger().info(
+                    '车辆静止且重定位已验收，已允许接收新任务；'
+                    '不自动恢复旧目标')
+                self.publish_robot_state('idle')
+            else:
+                self.get_logger().warning(
+                    '重定位已验收，但还未收到新鲜静止车速，'
+                    '继续锁定运动')
 
     def start_navigation_sequence(self):
         """

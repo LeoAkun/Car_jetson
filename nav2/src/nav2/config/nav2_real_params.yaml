@@ -645,3 +645,44 @@ velocity_smoother:
     # deadband_velocity: [0.3, 0.0, 0.20]
     deadband_velocity: [0.0, 0.0, 0.0]
     velocity_timeout: 1.0
+
+# Final Nav2 velocity safety boundary. Controller and recovery behaviors both
+# feed cmd_vel_nav, the smoother publishes cmd_vel_raw, and only this node may
+# publish the /cmd_vel consumed by the ECU converter.
+collision_monitor:
+  ros__parameters:
+    use_sim_time: False
+    base_frame_id: base_link
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_raw
+    cmd_vel_out_topic: cmd_vel
+    transform_tolerance: 0.20
+    source_timeout: 0.25
+    base_shift_correction: False
+    # Keep the final safety output alive for the whole autonomous session.
+    # A one-second timeout would stop publishing the braking command while a
+    # source is quiet and could let a downstream watchdog release the brake.
+    stop_pub_timeout: 3600.0
+    polygons: ["EmergencyStop", "FootprintApproach"]
+    EmergencyStop:
+      type: polygon
+      # Vehicle footprint is x +/-0.43, y +/-0.28.
+      points: [-0.63, -0.43, -0.63, 0.43, 0.73, 0.43, 0.73, -0.43]
+      action_type: stop
+      max_points: 2
+      visualize: False
+      enabled: True
+    FootprintApproach:
+      type: polygon
+      action_type: approach
+      footprint_topic: /local_costmap/published_footprint
+      time_before_collision: 1.5
+      simulation_time_step: 0.05
+      max_points: 2
+      visualize: False
+      enabled: True
+    observation_sources: ["scan"]
+    scan:
+      type: scan
+      topic: /laser/scan_merge_laser
+      enabled: True

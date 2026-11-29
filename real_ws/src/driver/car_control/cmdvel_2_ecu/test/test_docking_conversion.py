@@ -12,6 +12,8 @@ import rclpy
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
+from std_msgs.msg import String
+from yunle_msgs.msg import VehicleStatus
 import yaml
 
 from cmdvel_2_ecu.convert import CmdVelToEcu, MPS_TO_KMH
@@ -70,7 +72,7 @@ class _Clock:
                 nanosec=nanoseconds % 1_000_000_000))
 
 
-def _stateful_converter(now=0.0):
+def _stateful_converter(now=0.0, require_localization=True):
     converter = _converter()
     clock = _Clock(now)
     published = []
@@ -82,10 +84,23 @@ def _stateful_converter(now=0.0):
     converter.autodrive_enabled = False
     converter.output_active = False
     converter.last_command_stopped = False
+    converter.require_localization = require_localization
+    converter.localization_stop_latched = False
+    converter.localization_release_pending = False
+    converter.localization_release_stop_count = 0
+    converter.localization_release_stop_samples = 3
+    converter.localization_status_state = 'ACTIVE'
+    converter.localization_status_time = clock.now()
+    converter.localization_status_timeout_sec = 0.50
+    converter.vehicle_stopped = False
+    converter.vehicle_time = None
+    converter.get_logger = lambda: SimpleNamespace(info=lambda _message: None)
     converter._autodrive_feedback_fresh = MethodType(
         CmdVelToEcu._autodrive_feedback_fresh, converter)
     converter._publish_neutral_once = MethodType(
         CmdVelToEcu._publish_neutral_once, converter)
+    converter._publish_localization_stop = MethodType(
+        CmdVelToEcu._publish_localization_stop, converter)
     converter.cmdvel_2_ecu = MethodType(CmdVelToEcu.cmdvel_2_ecu, converter)
     return converter, clock, published
 
@@ -111,6 +126,18 @@ def _declared_numeric_default(name):
     raise AssertionError(f'No declared default for {name}')
 
 
+def _declared_constant_default(name):
+    tree = ast.parse(Path(inspect.getfile(CmdVelToEcu)).read_text())
+    for call in ast.walk(tree):
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+                and call.func.attr == 'declare_parameter' and len(call.args) >= 2
+                and isinstance(call.args[0], ast.Constant)
+                and call.args[0].value == name
+                and isinstance(call.args[1], ast.Constant)):
+            return call.args[1].value
+    raise AssertionError(f'No declared constant default for {name}')
+
+
 def test_bare_node_default_retains_point_three_kmh_floor_without_yaml():
     assert MPS_TO_KMH == 3.6
     converter = _converter()
@@ -118,6 +145,10 @@ def test_bare_node_default_retains_point_three_kmh_floor_without_yaml():
     assert converter.LOW_SPEED_THRESH == pytest.approx(0.3 / 3.6)
     ecu = _convert(converter, 0.03 / 3.6)
     assert ecu.motor == pytest.approx(0.3, abs=1e-6)
+
+
+def test_localization_gate_defaults_to_enabled():
+    assert _declared_constant_default('require_localization') is True
 
 
 @pytest.mark.parametrize('velocity, expected_kmh', [(0.9 / 3.6, 0.93), (-0.9 / 3.6, 0.90)])
@@ -229,16 +260,22 @@ def test_nonfinite_input_cannot_generate_a_motion_command(docking_mode, invalid,
     assert not ecu.brake
 
 
-def test_watchdog_is_silent_before_the_first_authorized_command():
-    converter, _clock, published = _stateful_converter()
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_watchdog_is_silent_before_the_first_authorized_command(
+        require_localization):
+    converter, _clock, published = _stateful_converter(
+        require_localization=require_localization)
 
     CmdVelToEcu.watchdog_callback(converter)
 
     assert published == []
 
 
-def test_manual_mode_blocks_ecu_output_even_when_cmd_vel_arrives():
-    converter, clock, published = _stateful_converter()
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_manual_mode_blocks_ecu_output_even_when_cmd_vel_arrives(
+        require_localization):
+    converter, clock, published = _stateful_converter(
+        require_localization=require_localization)
     converter.vehicle_status_received_time = clock.now()
     command = Twist()
     command.linear.x = 0.1
@@ -278,8 +315,97 @@ def test_fresh_autodrive_zero_command_applies_jd03_brake():
     assert converter.output_active
 
 
-def test_timeout_publishes_one_neutral_release_then_stays_silent():
+def test_localization_gate_blocks_motion_before_active_status():
     converter, clock, published = _stateful_converter()
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    converter.localization_status_state = 'WAITING'
+    converter.localization_status_time = None
+    converter.localization_stop_latched = True
+    command = Twist()
+    command.linear.x = 0.1
+
+    CmdVelToEcu.cmd_callback(converter, command)
+
+    assert len(published) == 1
+    assert published[0].motor == 0.0
+    assert published[0].brake
+
+
+def test_disabled_localization_gate_allows_fresh_authorized_command():
+    converter, clock, published = _stateful_converter(
+        require_localization=False)
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    command = Twist()
+    command.linear.x = 0.1
+
+    CmdVelToEcu.cmd_callback(converter, command)
+
+    assert len(published) == 1
+    assert published[0].motor > 0.0
+    assert not published[0].brake
+
+
+def test_disabled_localization_gate_ignores_degraded_and_stale_status():
+    converter, clock, published = _stateful_converter(
+        require_localization=False)
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    converter.localization_status_state = 'DISABLED'
+    converter.localization_status_time = None
+    command = Twist()
+    command.linear.x = 0.1
+    CmdVelToEcu.cmd_callback(converter, command)
+
+    CmdVelToEcu.localization_status_callback(
+        converter, String(data='DEGRADED: ignored in remote mode'))
+    clock.seconds = 0.60
+    converter.vehicle_status_received_time = clock.now()
+    converter.last_cmd_time = clock.now()
+    CmdVelToEcu.watchdog_callback(converter)
+
+    assert not converter.localization_stop_latched
+    assert converter.localization_status_state == 'DISABLED'
+    assert len(published) == 1
+    assert published[0].motor > 0.0
+
+
+def test_localization_degraded_latches_final_ecu_stop_until_active_and_stopped():
+    converter, clock, published = _stateful_converter()
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    moving = Twist()
+    moving.linear.x = 0.1
+    CmdVelToEcu.cmd_callback(converter, moving)
+    assert published[-1].motor > 0.0
+
+    CmdVelToEcu.localization_status_callback(
+        converter, String(data='DEGRADED: target jump'))
+    assert converter.localization_stop_latched
+    assert published[-1].motor == 0.0
+    assert published[-1].brake
+
+    CmdVelToEcu.cmd_callback(converter, moving)
+    assert published[-1].motor == 0.0
+    assert published[-1].brake
+
+    CmdVelToEcu.localization_status_callback(
+        converter, String(data='ACTIVE: stationary relocalization accepted'))
+    assert converter.localization_stop_latched
+    status = VehicleStatus()
+    status.is_autodrive = True
+    status.cur_speed = 0.0
+    for _ in range(3):
+        CmdVelToEcu.vehicle_callback(converter, status)
+    assert not converter.localization_stop_latched
+
+
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_timeout_publishes_one_neutral_release_then_stays_silent(
+        require_localization):
+    converter, clock, published = _stateful_converter(
+        require_localization=require_localization)
     converter.autodrive_enabled = True
     converter.vehicle_status_received_time = clock.now()
     command = Twist()
@@ -299,8 +425,11 @@ def test_timeout_publishes_one_neutral_release_then_stays_silent():
     assert not converter.output_active
 
 
-def test_manual_takeover_stops_watchdog_without_an_ecu_release_frame():
-    converter, clock, published = _stateful_converter()
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_manual_takeover_stops_watchdog_without_an_ecu_release_frame(
+        require_localization):
+    converter, clock, published = _stateful_converter(
+        require_localization=require_localization)
     converter.autodrive_enabled = True
     converter.vehicle_status_received_time = clock.now()
     converter.output_active = True
@@ -312,8 +441,11 @@ def test_manual_takeover_stops_watchdog_without_an_ecu_release_frame():
     assert not converter.output_active
 
 
-def test_stale_vehicle_feedback_during_commands_sends_one_neutral_release():
-    converter, clock, published = _stateful_converter()
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_stale_vehicle_feedback_during_commands_sends_one_neutral_release(
+        require_localization):
+    converter, clock, published = _stateful_converter(
+        require_localization=require_localization)
     converter.autodrive_enabled = True
     converter.vehicle_status_received_time = clock.now()
     command = Twist()
@@ -331,8 +463,11 @@ def test_stale_vehicle_feedback_during_commands_sends_one_neutral_release():
     assert not converter.output_active
 
 
-def test_repeated_invalid_commands_send_one_neutral_release():
-    converter, clock, published = _stateful_converter()
+@pytest.mark.parametrize('require_localization', [False, True])
+def test_repeated_invalid_commands_send_one_neutral_release(
+        require_localization):
+    converter, clock, published = _stateful_converter(
+        require_localization=require_localization)
     converter.autodrive_enabled = True
     converter.vehicle_status_received_time = clock.now()
     command = Twist()
@@ -393,6 +528,7 @@ def test_real_navigation_configuration_uses_two_kmh_limit_and_retains_other_cali
         assert parameters['Vel_Offeset'] == pytest.approx(0.03 / 3.6)
         if filename == 'config.yaml':
             assert parameters['brake_on_zero_command'] is True
+            assert parameters['require_localization'] is True
     assert controller['vx_max'] == pytest.approx(2.0 / 3.6)
     assert controller['vx_min'] == pytest.approx(-2.0 / 3.6)
     assert controller['vx_std'] == pytest.approx(1.5 / 3.6)

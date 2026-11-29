@@ -1,0 +1,17 @@
+{
+  "status": "INTERRUPTED",
+  "started_at": "2026-11-28T12:48:52+08:00",
+  "boot_id": "35da2692-e078-4a68-aa10-25e0049baaa6",
+  "duration_s": 86400,
+  "interval_s": 1.0,
+  "label": "nav_field_test",
+  "last_sample_at": "2026-11-28T13:31:06.398+08:00",
+  "last_elapsed_s": 2533.5,
+  "last_package_c": 39.0,
+  "last_cpu_busy_pct": 2.1,
+  "last_mem_available_kib": 31618924,
+  "samples": 2395,
+  "reason": "received stop signal",
+  "finished_at": "2026-11-28T13:31:06+08:00",
+  "boot_id_at_finish": "35da2692-e078-4a68-aa10-25e0049baaa6"
+}

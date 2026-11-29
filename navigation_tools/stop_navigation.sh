@@ -128,6 +128,7 @@ management_names = {
 lio_names = {
     'lio_sam_imuPreintegration', 'lio_sam_imageProjection',
     'lio_sam_featureExtraction', 'lio_sam_mapOptimization',
+    'lio_sam_frontend',
 }
 
 def read_process(proc_dir):

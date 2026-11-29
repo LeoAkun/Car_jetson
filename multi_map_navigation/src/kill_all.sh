@@ -24,6 +24,8 @@ pkill -f "lio_sam_imuPreintegration" || true
 pkill -f "lio_sam_imageProjection" || true
 pkill -f "lio_sam_featureExtraction" || true
 pkill -f "lio_sam_mapOptimization" || true
+pkill -f "/lib/lio_sam/lio_sam_frontend" || true
+pkill -f "lio_sam_frontend_container" || true
 pkill -f "static_transform_publisher.*map odom" || true
 pkill -f "navsat_transform_node" || true
 pkill -f "ekf_node" || true

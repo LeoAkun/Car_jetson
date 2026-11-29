@@ -1,0 +1,585 @@
+{
+  "/imu": {
+    "count": 25346,
+    "unique": 25346,
+    "record_minus_header_ms": {
+      "count": 25346,
+      "min": 0.043532,
+      "median": 0.1876025,
+      "p90": 41.027581,
+      "p95": 60.99642225,
+      "p99": 90.1432265,
+      "max": 110.39965099999999
+    },
+    "header_gap_ms": {
+      "count": 25345,
+      "min": 0.100671,
+      "median": 10.000191,
+      "p90": 10.0426658,
+      "p95": 10.0768342,
+      "p99": 10.63637776000002,
+      "max": 89.969538
+    },
+    "large_gaps": []
+  },
+  "/rslidar_Pointcloud2": {
+    "count": 1399,
+    "unique": 1399,
+    "record_minus_header_ms": {
+      "count": 1399,
+      "min": 101.32176299999999,
+      "median": 103.475662,
+      "p90": 113.046411,
+      "p95": 113.9348997,
+      "p99": 128.94705256,
+      "max": 253.615422
+    },
+    "header_gap_ms": {
+      "count": 1398,
+      "min": 97.663164,
+      "median": 100.347042,
+      "p90": 300.6555079,
+      "p95": 499.65270739999994,
+      "p99": 799.4325373400001,
+      "max": 1300.058126
+    },
+    "large_gaps": [
+      {
+        "start_sec": 8.782950878000001,
+        "end_sec": 9.482908726,
+        "gap_sec": 0.699957848
+      },
+      {
+        "start_sec": 28.682941914,
+        "end_sec": 29.183166742,
+        "gap_sec": 0.500224828
+      },
+      {
+        "start_sec": 35.183621883,
+        "end_sec": 35.783259869000005,
+        "gap_sec": 0.5996379860000001
+      },
+      {
+        "start_sec": 107.983033895,
+        "end_sec": 108.582923889,
+        "gap_sec": 0.599889994
+      },
+      {
+        "start_sec": 113.38325786600001,
+        "end_sec": 113.98321986200001,
+        "gap_sec": 0.599961996
+      },
+      {
+        "start_sec": 121.383170843,
+        "end_sec": 122.183511734,
+        "gap_sec": 0.800340891
+      },
+      {
+        "start_sec": 127.883269787,
+        "end_sec": 128.68323493,
+        "gap_sec": 0.7999651430000001
+      },
+      {
+        "start_sec": 132.283382893,
+        "end_sec": 132.783505917,
+        "gap_sec": 0.5001230240000001
+      },
+      {
+        "start_sec": 137.98347377800002,
+        "end_sec": 138.483786821,
+        "gap_sec": 0.500313043
+      },
+      {
+        "start_sec": 141.68318176300002,
+        "end_sec": 142.483201742,
+        "gap_sec": 0.8000199790000001
+      },
+      {
+        "start_sec": 143.78292369800002,
+        "end_sec": 144.283425808,
+        "gap_sec": 0.50050211
+      },
+      {
+        "start_sec": 144.78270483,
+        "end_sec": 145.282880783,
+        "gap_sec": 0.5001759530000001
+      },
+      {
+        "start_sec": 145.582954884,
+        "end_sec": 146.18341589000002,
+        "gap_sec": 0.6004610060000001
+      },
+      {
+        "start_sec": 146.38320183800002,
+        "end_sec": 146.98338484800001,
+        "gap_sec": 0.6001830100000001
+      },
+      {
+        "start_sec": 146.98338484800001,
+        "end_sec": 148.18311786700002,
+        "gap_sec": 1.1997330190000002
+      },
+      {
+        "start_sec": 148.683764935,
+        "end_sec": 149.483108759,
+        "gap_sec": 0.799343824
+      },
+      {
+        "start_sec": 150.983321905,
+        "end_sec": 151.58327174200002,
+        "gap_sec": 0.599949837
+      },
+      {
+        "start_sec": 153.583064795,
+        "end_sec": 154.88312292100002,
+        "gap_sec": 1.3000581260000001
+      },
+      {
+        "start_sec": 157.483000755,
+        "end_sec": 157.98341393500002,
+        "gap_sec": 0.50041318
+      },
+      {
+        "start_sec": 165.283156872,
+        "end_sec": 165.883179903,
+        "gap_sec": 0.600023031
+      },
+      {
+        "start_sec": 167.68418288200002,
+        "end_sec": 168.283557892,
+        "gap_sec": 0.59937501
+      },
+      {
+        "start_sec": 169.183158875,
+        "end_sec": 169.98419785500002,
+        "gap_sec": 0.8010389800000001
+      },
+      {
+        "start_sec": 170.083787918,
+        "end_sec": 170.68319392200002,
+        "gap_sec": 0.599406004
+      },
+      {
+        "start_sec": 175.48366570500002,
+        "end_sec": 176.08335375800002,
+        "gap_sec": 0.599688053
+      },
+      {
+        "start_sec": 178.78328371,
+        "end_sec": 179.782994747,
+        "gap_sec": 0.9997110370000001
+      },
+      {
+        "start_sec": 180.883295774,
+        "end_sec": 181.58347272900002,
+        "gap_sec": 0.700176955
+      },
+      {
+        "start_sec": 181.782882929,
+        "end_sec": 182.283407927,
+        "gap_sec": 0.500524998
+      },
+      {
+        "start_sec": 182.283407927,
+        "end_sec": 182.78382873500001,
+        "gap_sec": 0.500420808
+      },
+      {
+        "start_sec": 183.18337583500002,
+        "end_sec": 183.783267736,
+        "gap_sec": 0.599891901
+      },
+      {
+        "start_sec": 189.88297343300002,
+        "end_sec": 190.483361483,
+        "gap_sec": 0.6003880500000001
+      },
+      {
+        "start_sec": 195.183170319,
+        "end_sec": 195.68356537800003,
+        "gap_sec": 0.500395059
+      },
+      {
+        "start_sec": 201.08338427500001,
+        "end_sec": 201.58367538500002,
+        "gap_sec": 0.50029111
+      },
+      {
+        "start_sec": 206.58327841800002,
+        "end_sec": 207.183209419,
+        "gap_sec": 0.5999310010000001
+      },
+      {
+        "start_sec": 207.183209419,
+        "end_sec": 207.98318648300003,
+        "gap_sec": 0.799977064
+      },
+      {
+        "start_sec": 208.88334631900003,
+        "end_sec": 209.583163261,
+        "gap_sec": 0.699816942
+      },
+      {
+        "start_sec": 210.48334741600002,
+        "end_sec": 211.382986307,
+        "gap_sec": 0.899638891
+      },
+      {
+        "start_sec": 212.08333325400002,
+        "end_sec": 212.68324327500002,
+        "gap_sec": 0.599910021
+      },
+      {
+        "start_sec": 213.183258295,
+        "end_sec": 213.88335633300002,
+        "gap_sec": 0.700098038
+      },
+      {
+        "start_sec": 214.58316636100002,
+        "end_sec": 215.183393478,
+        "gap_sec": 0.6002271170000001
+      },
+      {
+        "start_sec": 215.28294324900003,
+        "end_sec": 216.483120441,
+        "gap_sec": 1.2001771920000002
+      },
+      {
+        "start_sec": 218.18309927,
+        "end_sec": 218.983242273,
+        "gap_sec": 0.8001430030000001
+      },
+      {
+        "start_sec": 221.48305535300003,
+        "end_sec": 221.983626366,
+        "gap_sec": 0.5005710130000001
+      },
+      {
+        "start_sec": 225.28302526500002,
+        "end_sec": 225.78346943900002,
+        "gap_sec": 0.5004441740000001
+      },
+      {
+        "start_sec": 227.48324441900002,
+        "end_sec": 227.983815432,
+        "gap_sec": 0.5005710130000001
+      },
+      {
+        "start_sec": 231.28322625200002,
+        "end_sec": 232.083676338,
+        "gap_sec": 0.800450086
+      },
+      {
+        "start_sec": 233.883494377,
+        "end_sec": 234.68366336800003,
+        "gap_sec": 0.800168991
+      },
+      {
+        "start_sec": 237.18369031,
+        "end_sec": 237.983106375,
+        "gap_sec": 0.7994160650000001
+      },
+      {
+        "start_sec": 238.983323336,
+        "end_sec": 239.68322134000002,
+        "gap_sec": 0.699898004
+      },
+      {
+        "start_sec": 239.983400345,
+        "end_sec": 240.68324327500002,
+        "gap_sec": 0.6998429300000001
+      },
+      {
+        "start_sec": 241.08303332300002,
+        "end_sec": 241.583290339,
+        "gap_sec": 0.500257016
+      },
+      {
+        "start_sec": 243.58349347100003,
+        "end_sec": 244.18323731400002,
+        "gap_sec": 0.599743843
+      },
+      {
+        "start_sec": 245.083647251,
+        "end_sec": 245.98321747800003,
+        "gap_sec": 0.8995702270000001
+      },
+      {
+        "start_sec": 249.18365645400002,
+        "end_sec": 249.683712482,
+        "gap_sec": 0.500056028
+      },
+      {
+        "start_sec": 250.38335228000003,
+        "end_sec": 250.983793259,
+        "gap_sec": 0.600440979
+      },
+      {
+        "start_sec": 251.483331442,
+        "end_sec": 251.983655453,
+        "gap_sec": 0.500324011
+      }
+    ]
+  },
+  "/vehicle_status": {
+    "count": 17566,
+    "unique": 17566,
+    "record_minus_header_ms": {
+      "count": 17566,
+      "min": 0.047223999999999995,
+      "median": 960.2210319999999,
+      "p90": 992.01275,
+      "p95": 994.97714275,
+      "p99": 1030.5068909499996,
+      "max": 1073.6443629999999
+    },
+    "header_gap_ms": {
+      "count": 17565,
+      "min": 0.079014,
+      "median": 10.03797,
+      "p90": 29.397456200000036,
+      "p95": 30.250135599999997,
+      "p99": 59.966470279999996,
+      "max": 800.207328
+    },
+    "large_gaps": [
+      {
+        "start_sec": 69.713726893,
+        "end_sec": 70.513934221,
+        "gap_sec": 0.800207328
+      }
+    ]
+  },
+  "vehicle_145_150": {
+    "record_minus_header_ms": {
+      "count": 236,
+      "min": 940.6248049999999,
+      "median": 989.9440494999999,
+      "p90": 995.382593,
+      "p95": 1007.2760297499999,
+      "p99": 1046.81882425,
+      "max": 1057.5009479999999
+    },
+    "speed_kmh": {
+      "count": 142,
+      "min": 0.0,
+      "median": 0.0,
+      "p90": 0.0,
+      "p95": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    }
+  },
+  "original_gap_evidence": {
+    "source": "/home/akun/workspace/Car_jetson/navigation_monitoring/runs/2026-11-26_11-46-07_manual_publish_monitor/navigation_core_bag",
+    "records": [
+      {
+        "shard": 47,
+        "message_id": 6301,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665523183415890,
+        "relative_sec": 146.18341589000002,
+        "record_minus_header_ms": 105.508614
+      },
+      {
+        "shard": 47,
+        "message_id": 6454,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665523383201838,
+        "relative_sec": 146.38320183800002,
+        "record_minus_header_ms": 104.546313
+      },
+      {
+        "shard": 47,
+        "message_id": 6935,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665523983384848,
+        "relative_sec": 146.98338484800001,
+        "record_minus_header_ms": 102.782589
+      },
+      {
+        "shard": 47,
+        "message_id": 7688,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665525183117867,
+        "relative_sec": 148.18311786700002,
+        "record_minus_header_ms": 107.92897099999999
+      },
+      {
+        "shard": 47,
+        "message_id": 7752,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665525283296824,
+        "relative_sec": 148.28329682400002,
+        "record_minus_header_ms": 104.20652299999999
+      },
+      {
+        "shard": 47,
+        "message_id": 7847,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665525383583784,
+        "relative_sec": 148.383583784,
+        "record_minus_header_ms": 103.36214299999999
+      },
+      {
+        "shard": 47,
+        "message_id": 7937,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665525483155727,
+        "relative_sec": 148.483155727,
+        "record_minus_header_ms": 104.33969599999999
+      },
+      {
+        "shard": 47,
+        "message_id": 8080,
+        "topic": "/rslidar_Pointcloud2",
+        "stamp_ns": 1795665525683764935,
+        "relative_sec": 148.683764935,
+        "record_minus_header_ms": 104.131292
+      },
+      {
+        "shard": 47,
+        "message_id": 6488,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523083245754,
+        "relative_sec": 146.08324575400002,
+        "record_minus_header_ms": 432.76329899999996
+      },
+      {
+        "shard": 47,
+        "message_id": 6560,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523183415890,
+        "relative_sec": 146.18341589000002,
+        "record_minus_header_ms": 427.683358
+      },
+      {
+        "shard": 47,
+        "message_id": 6709,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523285104752,
+        "relative_sec": 146.285104752,
+        "record_minus_header_ms": 521.928591
+      },
+      {
+        "shard": 47,
+        "message_id": 6873,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523383201838,
+        "relative_sec": 146.38320183800002,
+        "record_minus_header_ms": 608.865423
+      },
+      {
+        "shard": 47,
+        "message_id": 7006,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523583320856,
+        "relative_sec": 146.583320856,
+        "record_minus_header_ms": 601.879119
+      },
+      {
+        "shard": 47,
+        "message_id": 7163,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523783578873,
+        "relative_sec": 146.783578873,
+        "record_minus_header_ms": 618.0758119999999
+      },
+      {
+        "shard": 47,
+        "message_id": 7236,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665523983384848,
+        "relative_sec": 146.98338484800001,
+        "record_minus_header_ms": 516.772983
+      },
+      {
+        "shard": 47,
+        "message_id": 7369,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665524183255911,
+        "relative_sec": 147.183255911,
+        "record_minus_header_ms": 505.264505
+      },
+      {
+        "shard": 47,
+        "message_id": 7523,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665524483358860,
+        "relative_sec": 147.48335886,
+        "record_minus_header_ms": 500.742418
+      },
+      {
+        "shard": 47,
+        "message_id": 7687,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665524783253908,
+        "relative_sec": 147.783253908,
+        "record_minus_header_ms": 507.35502099999997
+      },
+      {
+        "shard": 47,
+        "message_id": 7854,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665524983178854,
+        "relative_sec": 147.98317885400002,
+        "record_minus_header_ms": 504.938321
+      },
+      {
+        "shard": 47,
+        "message_id": 7946,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525083565712,
+        "relative_sec": 148.083565712,
+        "record_minus_header_ms": 509.62416399999995
+      },
+      {
+        "shard": 47,
+        "message_id": 8023,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525283296824,
+        "relative_sec": 148.28329682400002,
+        "record_minus_header_ms": 411.06724499999996
+      },
+      {
+        "shard": 47,
+        "message_id": 8088,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525383583784,
+        "relative_sec": 148.383583784,
+        "record_minus_header_ms": 421.01372699999996
+      },
+      {
+        "shard": 47,
+        "message_id": 8197,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525583303928,
+        "relative_sec": 148.58330392800002,
+        "record_minus_header_ms": 402.267812
+      },
+      {
+        "shard": 47,
+        "message_id": 8303,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525782985926,
+        "relative_sec": 148.782985926,
+        "record_minus_header_ms": 401.855964
+      },
+      {
+        "shard": 47,
+        "message_id": 8389,
+        "topic": "/lio_sam/mapping/odometry",
+        "stamp_ns": 1795665525983189821,
+        "relative_sec": 148.983189821,
+        "record_minus_header_ms": 391.40797
+      }
+    ],
+    "mapping_stamps_inside_cloud_gap": [
+      1795665524183255911,
+      1795665524483358860,
+      1795665524783253908,
+      1795665524983178854,
+      1795665525083565712
+    ]
+  }
+}

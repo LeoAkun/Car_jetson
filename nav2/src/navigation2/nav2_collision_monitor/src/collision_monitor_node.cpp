@@ -354,9 +354,13 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in)
   std::vector<Point> collision_points;
 
   // Fill collision_points array from different data sources
+  bool has_enabled_source = false;
+  bool has_valid_source = false;
   for (std::shared_ptr<Source> source : sources_) {
     if (source->getEnabled()) {
-      source->getData(curr_time, collision_points);
+      has_enabled_source = true;
+      has_valid_source =
+        source->getData(curr_time, collision_points) || has_valid_source;
     }
   }
 
@@ -364,6 +368,20 @@ void CollisionMonitor::process(const Velocity & cmd_vel_in)
   Action robot_action{DO_NOTHING, cmd_vel_in};
   // Polygon causing robot action (if any)
   std::shared_ptr<Polygon> action_polygon;
+
+  // Explicitly disabling every source is an operator choice and preserves the
+  // original pass-through behaviour. If at least one source is enabled,
+  // however, none of them being usable is a fail-closed condition. This also
+  // permits redundant heterogeneous sources to come online independently.
+  if (has_enabled_source && !has_valid_source) {
+    robot_action.action_type = STOP;
+    robot_action.req_vel = {0.0, 0.0, 0.0};
+    RCLCPP_ERROR_THROTTLE(
+      get_logger(), *get_clock(), 2000,
+      "All enabled collision-monitor sources are missing, stale, future-dated, "
+      "or cannot be transformed; "
+      "commanding zero velocity");
+  }
 
   for (std::shared_ptr<Polygon> polygon : polygons_) {
     if (!polygon->getEnabled()) {
@@ -461,10 +479,16 @@ void CollisionMonitor::printAction(
   const Action & robot_action, const std::shared_ptr<Polygon> action_polygon) const
 {
   if (robot_action.action_type == STOP) {
-    RCLCPP_INFO(
-      get_logger(),
-      "Robot to stop due to %s polygon",
-      action_polygon->getName().c_str());
+    if (action_polygon) {
+      RCLCPP_INFO(
+        get_logger(),
+        "Robot to stop due to %s polygon",
+        action_polygon->getName().c_str());
+    } else {
+      RCLCPP_INFO(
+        get_logger(),
+        "Robot to stop because collision-monitor source data is invalid");
+    }
   } else if (robot_action.action_type == SLOWDOWN) {
     RCLCPP_INFO(
       get_logger(),

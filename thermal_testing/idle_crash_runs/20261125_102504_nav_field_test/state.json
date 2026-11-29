@@ -1,14 +1,17 @@
 {
-  "status": "RUNNING",
+  "status": "ABNORMAL_REBOOT_DETECTED",
   "started_at": "2026-11-25T10:25:04+08:00",
   "boot_id": "d4dbdfc3-f355-4589-93e8-1a042a0fca8b",
   "duration_s": 86400,
   "interval_s": 1.0,
   "label": "nav_field_test",
-  "last_sample_at": "2026-11-25T19:40:38.024+08:00",
-  "last_elapsed_s": 33333.7,
-  "last_package_c": 47.0,
-  "last_cpu_busy_pct": 6.1,
-  "last_mem_available_kib": 30513952,
-  "samples": 31802
+  "last_sample_at": "2026-11-25T22:08:41.370+08:00",
+  "last_elapsed_s": 42217.1,
+  "last_package_c": 36.0,
+  "last_cpu_busy_pct": 0.2,
+  "last_mem_available_kib": 30615332,
+  "samples": 40376,
+  "reason": "monitor restarted with a different host boot ID",
+  "detected_next_boot_id": "4d23c379-acc9-4e48-9915-4fedf40f2f5f",
+  "detected_next_boot_at": "2026-11-26T10:30:53+08:00"
 }

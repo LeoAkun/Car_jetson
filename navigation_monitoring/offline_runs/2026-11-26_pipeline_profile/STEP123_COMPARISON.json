@@ -1,0 +1,11 @@
+[
+  {
+    "a": "step123_stall_on_r1",
+    "b": "step123_stall_off_r1",
+    "common_inputs": 1083,
+    "only_a": 116,
+    "only_b": 149,
+    "accepted_on_common_a": 1064,
+    "accepted_on_common_b": 1082
+  }
+]

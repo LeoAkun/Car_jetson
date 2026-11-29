@@ -249,6 +249,26 @@ TEST(ContinuityPrediction, UsesLastLegalPlanarMotionWithinOutputLimits)
     EXPECT_NEAR(predicted.translation().z(), previous.translation().z(), 1e-12);
 }
 
+TEST(ContinuityPrediction, RepeatedSmallUpdatesRemainRigid)
+{
+    Eigen::Isometry3d predicted = pose(
+        79.5, 3.3, -0.08, 0.01, -0.02, -0.03);
+    // Model the small non-orthogonal error that can enter through conversion
+    // and floating-point composition at an epoch boundary.
+    predicted.linear()(0, 0) *= 1.0001;
+
+    for (int index = 0; index < 5000; ++index)
+    {
+        predicted = lio_sam::predictBoundedPlanarMotion(
+            predicted, 0.01, 0.1, 0.0, 0.02);
+        ASSERT_TRUE(predicted.matrix().allFinite());
+        ASSERT_TRUE(lio_sam::isRigidTransform(predicted, 1e-10));
+    }
+
+    EXPECT_LT(predicted.translation().norm(), 100.0);
+    EXPECT_NEAR(predicted.linear().determinant(), 1.0, 1e-12);
+}
+
 TEST(ContinuityRecovery, RecoversAfterThreeConsecutiveValidSamples)
 {
     lio_sam::ContinuityRecoveryTracker tracker;

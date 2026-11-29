@@ -1013,6 +1013,27 @@ TEST_F(Tester, testProcessNonActive)
   cm_->stop();
 }
 
+TEST_F(Tester, testEnabledSourceMissingStops)
+{
+  setCommonParameters();
+  addPolygon("Stop", POLYGON, 1.0, "stop");
+  addSource(SCAN_NAME, SCAN);
+  setVectors({"Stop"}, {SCAN_NAME});
+
+  cm_->start();
+
+  // No scan has arrived. An enabled but unusable safety source must not let a
+  // non-zero command pass through.
+  publishCmdVel(0.5, 0.2, 0.1);
+  ASSERT_TRUE(waitCmdVel(500ms));
+  ASSERT_NE(cmd_vel_out_, nullptr);
+  EXPECT_NEAR(cmd_vel_out_->linear.x, 0.0, EPSILON);
+  EXPECT_NEAR(cmd_vel_out_->linear.y, 0.0, EPSILON);
+  EXPECT_NEAR(cmd_vel_out_->angular.z, 0.0, EPSILON);
+
+  cm_->stop();
+}
+
 TEST_F(Tester, testIncorrectPolygonType)
 {
   setCommonParameters();

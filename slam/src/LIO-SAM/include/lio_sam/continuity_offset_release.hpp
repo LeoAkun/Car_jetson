@@ -58,6 +58,37 @@ inline double finiteNonnegativeOrZero(double value)
     return std::isfinite(value) && value > 0.0 ? value : 0.0;
 }
 
+inline bool isRigidTransform(
+    const Eigen::Isometry3d & transform,
+    double tolerance = 1e-6)
+{
+    if (!transform.matrix().allFinite())
+        return false;
+    const Eigen::Matrix3d & rotation = transform.linear();
+    const double boundedTolerance = std::max(
+        0.0, std::isfinite(tolerance) ? tolerance : 0.0);
+    return (rotation.transpose() * rotation - Eigen::Matrix3d::Identity())
+               .norm() <= boundedTolerance &&
+        std::abs(rotation.determinant() - 1.0) <= boundedTolerance;
+}
+
+inline Eigen::Isometry3d rigidizedTransform(
+    const Eigen::Isometry3d & transform)
+{
+    if (!transform.matrix().allFinite())
+        return Eigen::Isometry3d::Identity();
+
+    Eigen::Quaterniond rotation(transform.linear());
+    if (!rotation.coeffs().allFinite() || rotation.norm() <= 1e-12)
+        return Eigen::Isometry3d::Identity();
+    rotation.normalize();
+
+    Eigen::Isometry3d rigid = Eigen::Isometry3d::Identity();
+    rigid.translation() = transform.translation();
+    rigid.linear() = rotation.toRotationMatrix();
+    return rigid;
+}
+
 inline ContinuityStepDecision evaluateContinuityStep(
     double planarStep,
     double verticalStep,
@@ -120,7 +151,14 @@ inline Eigen::Isometry3d limitContinuityPoseStep(
     if (!previous.matrix().allFinite() || !candidate.matrix().allFinite())
         return previous;
 
-    Eigen::Isometry3d delta = previous.inverse() * candidate;
+    // Eigen's Isometry inverse assumes that the rotation is exactly
+    // orthonormal.  Reusing a slightly non-orthogonal result without
+    // normalizing it lets the fast inverse amplify the error on every small
+    // prediction.  That eventually creates a numerically huge translation
+    // even though each requested motion is tiny.
+    const Eigen::Isometry3d rigidPrevious = rigidizedTransform(previous);
+    const Eigen::Isometry3d rigidCandidate = rigidizedTransform(candidate);
+    Eigen::Isometry3d delta = rigidPrevious.inverse() * rigidCandidate;
     const double translationDistance = delta.translation().norm();
     const double translationLimit = finiteNonnegativeOrZero(maximumTranslation);
     if (translationDistance > translationLimit && translationDistance > 0.0)
@@ -136,8 +174,14 @@ inline Eigen::Isometry3d limitContinuityPoseStep(
             .slerp(rotationLimit / rotationDistance, rotation)
             .normalized().toRotationMatrix();
     }
+    else
+    {
+        // Normalize sub-limit rotations too.  This is the normal path and is
+        // therefore the important one for long-running numerical stability.
+        delta.linear() = rotation.toRotationMatrix();
+    }
 
-    return previous * delta;
+    return rigidizedTransform(rigidPrevious * delta);
 }
 
 inline bool isStrongContinuityViolation(

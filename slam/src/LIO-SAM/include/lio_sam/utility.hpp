@@ -443,6 +443,13 @@ auto qos = rclcpp::QoS(
     ),
     qos_profile);
 
+// CloudInfo carries the deskewed cloud plus extracted feature clouds.  A
+// single-slot history makes a short scan-to-map callback spike overwrite the
+// next scan even when all front-end nodes use intra-process delivery.  Keep a
+// small bounded history: large enough for transient jitter, but not large
+// enough to turn sustained overload into seconds of stale mapping work.
+auto qos_cloud_info = rclcpp::QoS(rclcpp::KeepLast(10)).best_effort();
+
 rmw_qos_profile_t qos_profile_imu{
     RMW_QOS_POLICY_HISTORY_KEEP_LAST,
     2000,

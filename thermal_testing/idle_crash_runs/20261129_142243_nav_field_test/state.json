@@ -1,0 +1,14 @@
+{
+  "status": "RUNNING",
+  "started_at": "2026-11-29T14:22:43+08:00",
+  "boot_id": "da4d5351-e7fc-42c5-aaef-a8596202489b",
+  "duration_s": 86400,
+  "interval_s": 1.0,
+  "label": "nav_field_test",
+  "last_sample_at": "2026-11-29T16:13:06.133+08:00",
+  "last_elapsed_s": 6622.2,
+  "last_package_c": 52.0,
+  "last_cpu_busy_pct": 5.6,
+  "last_mem_available_kib": 29746920,
+  "samples": 5833
+}

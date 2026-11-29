@@ -43,6 +43,9 @@ process_manager:
     liosam_stable_yaw_deg: 1.0          # 稳定扫描修正的偏航上限（度）
     lifecycle_query_timeout: 1.0     # 查询全部Nav2生命周期状态的最长等待时间
     shutdown_timeout: 10.0           # 进程关闭超时时间（秒）
+    liosam_required_processes:
+      - "lio_sam_imuPreintegration"
+      - "/lib/lio_sam/lio_sam_frontend"
 
 # 启动文件配置（共享配置）
 launch_files:

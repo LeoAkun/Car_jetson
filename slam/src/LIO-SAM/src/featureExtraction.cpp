@@ -1,5 +1,11 @@
 #include "utility.hpp"
+#include "frontend_factories.hpp"
 #include "lio_sam/msg/cloud_info.hpp"
+
+#include <rclcpp_components/node_factory_template.hpp>
+
+#include <atomic>
+#include <chrono>
 
 struct smoothness_t{ 
     float value;
@@ -22,6 +28,11 @@ public:
     rclcpp::Publisher<lio_sam::msg::CloudInfo>::SharedPtr pubLaserCloudInfo;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubCornerPoints;
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubSurfacePoints;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubPipelineTiming;
+    bool enablePipelineTiming = false;
+    bool intraProcessEnabled = false;
+    std::atomic<uint64_t> receivedCloudInfoCount{0};
+    std::atomic<uint64_t> publishedCloudInfoCount{0};
 
     pcl::PointCloud<PointType>::Ptr extractedCloud;
     pcl::PointCloud<PointType>::Ptr cornerCloud;
@@ -41,17 +52,32 @@ public:
         ParamServer("lio_sam_featureExtraction", options)
     {
         subLaserCloudInfo = create_subscription<lio_sam::msg::CloudInfo>(
-            "lio_sam/deskew/cloud_info", qos,
+            "lio_sam/deskew/cloud_info", qos_cloud_info,
             std::bind(&FeatureExtraction::laserCloudInfoHandler, this, std::placeholders::_1)); // 订阅去畸变后的点云
 
         pubLaserCloudInfo = create_publisher<lio_sam::msg::CloudInfo>(
-            "lio_sam/feature/cloud_info", qos);
+            "lio_sam/feature/cloud_info", qos_cloud_info);
         pubCornerPoints = create_publisher<sensor_msgs::msg::PointCloud2>(
             "lio_sam/feature/cloud_corner", 1);
         pubSurfacePoints = create_publisher<sensor_msgs::msg::PointCloud2>(
             "lio_sam/feature/cloud_surface", 1);
+        declare_parameter("enablePipelineTiming", false);
+        get_parameter("enablePipelineTiming", enablePipelineTiming);
+        intraProcessEnabled = options.use_intra_process_comms();
+        pubPipelineTiming = create_publisher<std_msgs::msg::String>(
+            "/lio_sam/pipeline_timing", 100);
 
         initializationValue();
+        RCLCPP_INFO(
+            get_logger(), "Feature Extraction Started (intra_process=%s)",
+            intraProcessEnabled ? "true" : "false");
+    }
+
+    ~FeatureExtraction() override
+    {
+        delete[] cloudCurvature;
+        delete[] cloudNeighborPicked;
+        delete[] cloudLabel;
     }
 
     void initializationValue()
@@ -71,19 +97,75 @@ public:
 
     void laserCloudInfoHandler(const lio_sam::msg::CloudInfo::SharedPtr msgIn)
     {
+        ++receivedCloudInfoCount;
+        const int64_t callbackEnterNs = steadyNowNanoseconds();
         cloudInfo = *msgIn; // new cloud info
         cloudHeader = msgIn->header; // new cloud header
         pcl::fromROSMsg(msgIn->cloud_deskewed, *extractedCloud); // new cloud for extraction
+        const int64_t decodeEndNs = steadyNowNanoseconds();
 
         // 计算曲率大小（弯曲的程度，而非真的曲率），判别是否为边、角点
         calculateSmoothness();
+        const int64_t smoothnessEndNs = steadyNowNanoseconds();
  
         markOccludedPoints();
+        const int64_t occlusionEndNs = steadyNowNanoseconds();
 
         // 提取特征点
         extractFeatures();
+        const int64_t extractionEndNs = steadyNowNanoseconds();
 
         publishFeatureCloud();
+        const int64_t publishEndNs = steadyNowNanoseconds();
+        publishPipelineTiming(
+            callbackEnterNs, decodeEndNs, smoothnessEndNs,
+            occlusionEndNs, extractionEndNs, publishEndNs);
+    }
+
+    static int64_t steadyNowNanoseconds()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void publishPipelineTiming(
+        int64_t callbackEnterNs, int64_t decodeEndNs,
+        int64_t smoothnessEndNs, int64_t occlusionEndNs,
+        int64_t extractionEndNs, int64_t publishEndNs)
+    {
+        if (!enablePipelineTiming)
+            return;
+        const int64_t stampNs =
+            static_cast<int64_t>(cloudHeader.stamp.sec) * 1000000000LL +
+            cloudHeader.stamp.nanosec;
+        std::ostringstream stream;
+        stream << "{\"stage\":\"feature_summary\",\"stamp_ns\":" << stampNs
+               << ",\"steady_ns\":" << publishEndNs
+               << ",\"ros_now_ns\":" << now().nanoseconds()
+               << ",\"intra_process\":"
+               << (intraProcessEnabled ? "true" : "false")
+               << ",\"received_total\":"
+               << receivedCloudInfoCount.load()
+               << ",\"published_total\":"
+               << publishedCloudInfoCount.load()
+               << ",\"callback_total_ms\":"
+               << (publishEndNs - callbackEnterNs) * 1e-6
+               << ",\"decode_ms\":"
+               << (decodeEndNs - callbackEnterNs) * 1e-6
+               << ",\"smoothness_ms\":"
+               << (smoothnessEndNs - decodeEndNs) * 1e-6
+               << ",\"occlusion_ms\":"
+               << (occlusionEndNs - smoothnessEndNs) * 1e-6
+               << ",\"extract_ms\":"
+               << (extractionEndNs - occlusionEndNs) * 1e-6
+               << ",\"publish_ms\":"
+               << (publishEndNs - extractionEndNs) * 1e-6
+               << ",\"input_points\":" << extractedCloud->size()
+               << ",\"corner_points\":" << cornerCloud->size()
+               << ",\"surface_points\":" << surfaceCloud->size() << "}";
+        std_msgs::msg::String message;
+        message.data = stream.str();
+        pubPipelineTiming->publish(message);
     }
 
     void calculateSmoothness()
@@ -263,25 +345,24 @@ public:
         cloudInfo.cloud_surface = publishCloud(pubSurfacePoints, surfaceCloud, cloudHeader.stamp, lidarFrame);
         // publish to mapOptimization
         pubLaserCloudInfo->publish(cloudInfo);
+        ++publishedCloudInfoCount;
     }
 };
 
-
-int main(int argc, char** argv)
+namespace lio_sam
 {
-    rclcpp::init(argc, argv);
-    rclcpp::NodeOptions options;
-    options.use_intra_process_comms(true);
-    rclcpp::executors::SingleThreadedExecutor exec;
+namespace frontend
+{
 
-    auto FE = std::make_shared<FeatureExtraction>(options);
-
-    exec.add_node(FE);
-
-    RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "\033[1;32m----> Feature Extraction Started.\033[0m");
-
-    exec.spin();
-
-    rclcpp::shutdown();
-    return 0;
+rclcpp_components::NodeInstanceWrapper create_feature_extraction(
+    const rclcpp::NodeOptions & options)
+{
+    rclcpp_components::NodeFactoryTemplate<FeatureExtraction> factory;
+    return factory.create_node_instance(options);
 }
+
+}  // namespace frontend
+}  // namespace lio_sam
+
+#include <rclcpp_components/register_node_macro.hpp>
+RCLCPP_COMPONENTS_REGISTER_NODE(FeatureExtraction)

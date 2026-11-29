@@ -19,3 +19,5 @@
     input_timeout_sec: 0.20 # 超时仅发一次无驻车零驱动，随后停止占用底盘
     # 有效且持续的新鲜零速命令使用JD03制动；超时/非法输入的释放帧仍解除制动。
     brake_on_zero_command: True
+    # Nav2默认要求定位ACTIVE；远程模式仅在启动命令中覆盖为False。
+    require_localization: True

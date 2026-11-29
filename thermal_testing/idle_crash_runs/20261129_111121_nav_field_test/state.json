@@ -1,0 +1,17 @@
+{
+  "status": "ABNORMAL_REBOOT_DETECTED",
+  "started_at": "2026-11-29T11:11:21+08:00",
+  "boot_id": "2fca3008-0a78-47f7-924e-5856251094a0",
+  "duration_s": 86400,
+  "interval_s": 1.0,
+  "label": "nav_field_test",
+  "last_sample_at": "2026-11-29T13:19:59.343+08:00",
+  "last_elapsed_s": 7718.0,
+  "last_package_c": 33.0,
+  "last_cpu_busy_pct": 0.2,
+  "last_mem_available_kib": 30246704,
+  "samples": 7436,
+  "reason": "monitor restarted with a different host boot ID",
+  "detected_next_boot_id": "50932bab-ffd3-4037-b54c-131f1f76838d",
+  "detected_next_boot_at": "2026-11-29T13:21:15+08:00"
+}

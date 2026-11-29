@@ -3,7 +3,8 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, Command
-from launch_ros.actions import Node
+from launch_ros.actions import ComposableNodeContainer, Node
+from launch_ros.descriptions import ComposableNode
 
 
 def generate_launch_description():
@@ -48,26 +49,35 @@ def generate_launch_description():
             parameters=[parameter_file],
             output='screen'
         ),
-        Node(
-            package='lio_sam',
-            executable='lio_sam_imageProjection',
-            name='lio_sam_imageProjection',
-            parameters=[parameter_file],
-            output='screen'
-        ),
-        Node(
-            package='lio_sam',
-            executable='lio_sam_featureExtraction',
-            name='lio_sam_featureExtraction',
-            parameters=[parameter_file],
-            output='screen'
-        ),
-        Node(
-            package='lio_sam',
-            executable='lio_sam_mapOptimization',
-            name='lio_sam_mapOptimization',
-            parameters=[parameter_file],
-            output='screen'
+        ComposableNodeContainer(
+            package='rclcpp_components',
+            executable='component_container_mt',
+            name='lio_sam_frontend_container',
+            namespace='',
+            composable_node_descriptions=[
+                ComposableNode(
+                    package='lio_sam',
+                    plugin='ImageProjection',
+                    name='lio_sam_imageProjection',
+                    parameters=[parameter_file],
+                    extra_arguments=[{'use_intra_process_comms': True}],
+                ),
+                ComposableNode(
+                    package='lio_sam',
+                    plugin='FeatureExtraction',
+                    name='lio_sam_featureExtraction',
+                    parameters=[parameter_file],
+                    extra_arguments=[{'use_intra_process_comms': True}],
+                ),
+                ComposableNode(
+                    package='lio_sam',
+                    plugin='mapOptimization',
+                    name='lio_sam_mapOptimization',
+                    parameters=[parameter_file],
+                    extra_arguments=[{'use_intra_process_comms': True}],
+                ),
+            ],
+            output='screen',
         ),
         Node(
             package='rviz2',

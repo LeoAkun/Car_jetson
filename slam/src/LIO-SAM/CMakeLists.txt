@@ -10,6 +10,7 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_components REQUIRED)
 find_package(rclpy REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -41,26 +42,44 @@ rosidl_generate_interfaces(${PROJECT_NAME} "msg/CloudInfo.msg" "srv/SaveMap.srv"
 
 
 
-add_executable(${PROJECT_NAME}_featureExtraction src/featureExtraction.cpp)
-ament_target_dependencies(${PROJECT_NAME}_featureExtraction rclcpp rclpy std_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL)
 rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
-target_link_libraries(${PROJECT_NAME}_featureExtraction "${cpp_typesupport_target}") 
 
-add_executable(${PROJECT_NAME}_imageProjection src/imageProjection.cpp)
-ament_target_dependencies(${PROJECT_NAME}_imageProjection rclcpp rclpy std_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL)
-target_link_libraries(${PROJECT_NAME}_imageProjection "${cpp_typesupport_target}") 
+add_library(${PROJECT_NAME}_featureExtraction_component SHARED src/featureExtraction.cpp)
+ament_target_dependencies(${PROJECT_NAME}_featureExtraction_component rclcpp rclcpp_components rclpy std_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL)
+target_link_libraries(${PROJECT_NAME}_featureExtraction_component "${cpp_typesupport_target}")
+rclcpp_components_register_node(${PROJECT_NAME}_featureExtraction_component
+  PLUGIN "FeatureExtraction"
+  EXECUTABLE ${PROJECT_NAME}_featureExtraction)
+
+add_library(${PROJECT_NAME}_imageProjection_component SHARED src/imageProjection.cpp)
+ament_target_dependencies(${PROJECT_NAME}_imageProjection_component rclcpp rclcpp_components rclpy std_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL)
+target_link_libraries(${PROJECT_NAME}_imageProjection_component "${cpp_typesupport_target}")
+rclcpp_components_register_node(${PROJECT_NAME}_imageProjection_component
+  PLUGIN "ImageProjection"
+  EXECUTABLE ${PROJECT_NAME}_imageProjection
+  EXECUTOR MultiThreadedExecutor)
 
 add_executable(${PROJECT_NAME}_imuPreintegration src/imuPreintegration.cpp)
 ament_target_dependencies(${PROJECT_NAME}_imuPreintegration rclcpp rclpy std_msgs multi_map_navigation_msgs yunle_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL GTSAM Eigen)
 target_link_libraries(${PROJECT_NAME}_imuPreintegration gtsam "${cpp_typesupport_target}")
 
-add_executable(${PROJECT_NAME}_mapOptimization src/mapOptmization.cpp)
-ament_target_dependencies(${PROJECT_NAME}_mapOptimization rclcpp rclpy std_msgs multi_map_navigation_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL GTSAM)
+add_library(${PROJECT_NAME}_mapOptimization_component SHARED src/mapOptmization.cpp)
+ament_target_dependencies(${PROJECT_NAME}_mapOptimization_component rclcpp rclcpp_components rclpy std_msgs multi_map_navigation_msgs sensor_msgs geometry_msgs nav_msgs pcl_conversions pcl_msgs visualization_msgs tf2 tf2_ros tf2_eigen tf2_sensor_msgs tf2_geometry_msgs OpenCV PCL GTSAM)
 if (OpenMP_CXX_FOUND)
-  target_link_libraries(${PROJECT_NAME}_mapOptimization gtsam "${cpp_typesupport_target}" OpenMP::OpenMP_CXX)
+  target_link_libraries(${PROJECT_NAME}_mapOptimization_component gtsam "${cpp_typesupport_target}" OpenMP::OpenMP_CXX)
 else()
-  target_link_libraries(${PROJECT_NAME}_mapOptimization gtsam "${cpp_typesupport_target}")
+  target_link_libraries(${PROJECT_NAME}_mapOptimization_component gtsam "${cpp_typesupport_target}")
 endif()
+rclcpp_components_register_node(${PROJECT_NAME}_mapOptimization_component
+  PLUGIN "mapOptimization"
+  EXECUTABLE ${PROJECT_NAME}_mapOptimization)
+
+add_executable(${PROJECT_NAME}_frontend src/frontend_main.cpp)
+ament_target_dependencies(${PROJECT_NAME}_frontend rclcpp rclcpp_components)
+target_link_libraries(${PROJECT_NAME}_frontend
+  ${PROJECT_NAME}_imageProjection_component
+  ${PROJECT_NAME}_featureExtraction_component
+  ${PROJECT_NAME}_mapOptimization_component)
 
 install(
   DIRECTORY launch
@@ -73,23 +92,23 @@ install(
 )
 
 install(
-  TARGETS ${PROJECT_NAME}_imageProjection
-  DESTINATION lib/${PROJECT_NAME}
-)
-
-install(
   TARGETS ${PROJECT_NAME}_imuPreintegration
   DESTINATION lib/${PROJECT_NAME}
 )
 
 install(
-  TARGETS ${PROJECT_NAME}_featureExtraction
+  TARGETS ${PROJECT_NAME}_frontend
   DESTINATION lib/${PROJECT_NAME}
 )
 
 install(
-  TARGETS ${PROJECT_NAME}_mapOptimization
-  DESTINATION lib/${PROJECT_NAME}
+  TARGETS
+    ${PROJECT_NAME}_imageProjection_component
+    ${PROJECT_NAME}_featureExtraction_component
+    ${PROJECT_NAME}_mapOptimization_component
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
 )
 
 install(
@@ -103,7 +122,14 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_vehicle_stationary_history test/test_vehicle_stationary_history.cpp)
   ament_add_gtest(test_continuity_offset_release test/test_continuity_offset_release.cpp)
+  ament_add_gtest(test_lidar_local_twist test/test_lidar_local_twist.cpp)
+  ament_add_gtest(test_map_odom_target test/test_map_odom_target.cpp)
+  ament_add_gtest(test_scan_optimization_state test/test_scan_optimization_state.cpp)
+  ament_add_gtest(test_imu_ready_cloud_queue test/test_imu_ready_cloud_queue.cpp)
   target_include_directories(test_continuity_offset_release PRIVATE ${EIGEN_INCLUDE_DIR})
+  target_include_directories(test_lidar_local_twist PRIVATE ${EIGEN_INCLUDE_DIR})
+  target_link_libraries(test_lidar_local_twist gtsam)
+  target_include_directories(test_map_odom_target PRIVATE ${EIGEN_INCLUDE_DIR})
   find_package(ament_lint_auto REQUIRED)
   # the following line skips the linter which checks for copyrights
   # uncomment the line when a copyright and license is not present in all source files

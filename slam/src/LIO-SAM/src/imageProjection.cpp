@@ -1,5 +1,13 @@
 #include "utility.hpp"
+#include "imu_ready_cloud_queue.hpp"
+#include "frontend_factories.hpp"
 #include "lio_sam/msg/cloud_info.hpp"
+
+#include <rclcpp_components/node_factory_template.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 
 struct VelodynePointXYZIRT
 {
@@ -41,6 +49,8 @@ private:
 
     std::mutex imuLock;
     std::mutex odoLock;
+    std::mutex pendingScanLock;
+    std::mutex scanProcessingLock;
 
     rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr subLaserCloud;
     rclcpp::CallbackGroup::SharedPtr callbackGroupLidar;
@@ -48,6 +58,12 @@ private:
 
     rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubExtractedCloud;
     rclcpp::Publisher<lio_sam::msg::CloudInfo>::SharedPtr pubLaserCloudInfo;
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubPipelineTiming;
+    rclcpp::TimerBase::SharedPtr pendingScanTimer;
+    bool enablePipelineTiming = false;
+    bool intraProcessEnabled = false;
+    double imuReadyScanMaxAgeMs = 250.0;
+    int imuReadyScanMaxQueueSize = 20;
 
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr subImu;
     rclcpp::CallbackGroup::SharedPtr callbackGroupImu;
@@ -57,8 +73,29 @@ private:
     rclcpp::CallbackGroup::SharedPtr callbackGroupOdom;
     std::deque<nav_msgs::msg::Odometry> odomQueue;
 
-    std::deque<sensor_msgs::msg::PointCloud2> cloudQueue;
-    sensor_msgs::msg::PointCloud2 currentCloudMsg;
+    struct PendingScan
+    {
+        std_msgs::msg::Header header;
+        pcl::PointCloud<PointXYZIRT>::Ptr cloud;
+        double scan_start = 0.0;
+        double scan_end = 0.0;
+        int ring_flag = 0;
+        int deskew_flag = 0;
+        int64_t callback_enter_ns = 0;
+        int64_t convert_end_ns = 0;
+    };
+    std::deque<PendingScan> pendingScans;
+    size_t currentPendingQueueDepth = 0;
+    double currentImuWaitMs = 0.0;
+    double currentScanAgeMs = 0.0;
+    double currentScanDurationMs = 0.0;
+    std::atomic<uint64_t> pendingScanReceivedCount{0};
+    std::atomic<uint64_t> pendingScanEnqueuedCount{0};
+    std::atomic<uint64_t> pendingScanProcessedCount{0};
+    std::atomic<uint64_t> pendingScanDroppedCount{0};
+    bool hasLastObservedScanStart = false;
+    double lastObservedScanStart = 0.0;
+    bool missingTimeWarningIssued = false;
 
     double *imuTime = new double[queueLength];
     double *imuRotX = new double[queueLength];
@@ -125,12 +162,30 @@ public:
         pubExtractedCloud = create_publisher<sensor_msgs::msg::PointCloud2>(
             "lio_sam/deskew/cloud_deskewed", 1);  
         pubLaserCloudInfo = create_publisher<lio_sam::msg::CloudInfo>(
-            "lio_sam/deskew/cloud_info", qos); // 发布去畸变，待提取特征的点云
+            "lio_sam/deskew/cloud_info", qos_cloud_info); // 发布去畸变，待提取特征的点云
+        declare_parameter("enablePipelineTiming", false);
+        get_parameter("enablePipelineTiming", enablePipelineTiming);
+        declare_parameter("imuReadyScanMaxAgeMs", 250.0);
+        get_parameter("imuReadyScanMaxAgeMs", imuReadyScanMaxAgeMs);
+        declare_parameter("imuReadyScanMaxQueueSize", 20);
+        get_parameter(
+            "imuReadyScanMaxQueueSize", imuReadyScanMaxQueueSize);
+        intraProcessEnabled = options.use_intra_process_comms();
+        imuReadyScanMaxAgeMs = std::max(1.0, imuReadyScanMaxAgeMs);
+        imuReadyScanMaxQueueSize = std::max(1, imuReadyScanMaxQueueSize);
+        pubPipelineTiming = create_publisher<std_msgs::msg::String>(
+            "/lio_sam/pipeline_timing", 100);
+        pendingScanTimer = create_wall_timer(
+            std::chrono::milliseconds(20),
+            std::bind(&ImageProjection::drainPendingScans, this));
 
         allocateMemory();
         resetParameters();
 
         pcl::console::setVerbosityLevel(pcl::console::L_ERROR);
+        RCLCPP_INFO(
+            get_logger(), "Image Projection Started (intra_process=%s)",
+            intraProcessEnabled ? "true" : "false");
     }
 
     void allocateMemory()
@@ -172,14 +227,23 @@ public:
         columnIdnCountVec.assign(N_SCAN, 0);
     }
 
-    ~ImageProjection(){}
+    ~ImageProjection() override
+    {
+        delete[] imuTime;
+        delete[] imuRotX;
+        delete[] imuRotY;
+        delete[] imuRotZ;
+    }
 
     void imuHandler(const sensor_msgs::msg::Imu::SharedPtr imuMsg)
     {
         sensor_msgs::msg::Imu thisImu = imuConverter(*imuMsg);
 
-        std::lock_guard<std::mutex> lock1(imuLock);
-        imuQueue.push_back(thisImu);
+        {
+            std::lock_guard<std::mutex> lock1(imuLock);
+            imuQueue.push_back(thisImu);
+        }
+        drainPendingScans();
 
         // debug IMU data
         // cout << std::setprecision(6);
@@ -208,23 +272,121 @@ public:
     // 当接收到点云数据时，自动执行回调
     void cloudHandler(const sensor_msgs::msg::PointCloud2::SharedPtr laserCloudMsg)
     {
-        // 添加一帧点云到队列，取出最早的一帧，计算起止时间戳
-        if (!cachePointCloud(laserCloudMsg))
+        ++pendingScanReceivedCount;
+        const int64_t callbackEnterNs = steadyNowNanoseconds();
+        if (enablePipelineTiming)
+        {
+            std::ostringstream stream;
+            stream << "{\"stage\":\"image_input\",\"stamp_ns\":"
+                   << rclcpp::Time(laserCloudMsg->header.stamp).nanoseconds()
+                   << ",\"steady_ns\":" << callbackEnterNs
+                   << ",\"ros_now_ns\":" << now().nanoseconds()
+                   << ",\"received_total\":" << pendingScanReceivedCount.load()
+                   << "}";
+            std_msgs::msg::String message;
+            message.data = stream.str();
+            pubPipelineTiming->publish(message);
+        }
+        PendingScan pendingScan;
+        if (!preparePendingScan(
+                laserCloudMsg, callbackEnterNs, pendingScan))
+        {
             return;
-        
-        // 当前帧起止时刻对应的imu数据、Imu里程计数据处理
-        if (!deskewInfo())
+        }
+
+        bool enqueued = false;
+        {
+            std::lock_guard<std::mutex> lock(pendingScanLock);
+            if (hasLastObservedScanStart &&
+                pendingScan.scan_start <= lastObservedScanStart)
+            {
+                ++pendingScanDroppedCount;
+                publishPendingScanEvent(
+                    pendingScan, "drop", "NON_MONOTONIC_SCAN", 0.0,
+                    scanAgeMilliseconds(pendingScan.scan_end),
+                    std::numeric_limits<double>::quiet_NaN(),
+                    std::numeric_limits<double>::quiet_NaN(),
+                    pendingScans.size());
+            }
+            else
+            {
+                hasLastObservedScanStart = true;
+                lastObservedScanStart = pendingScan.scan_start;
+                pendingScans.push_back(std::move(pendingScan));
+                ++pendingScanEnqueuedCount;
+                enqueued = true;
+            }
+            while (pendingScans.size() >
+                   static_cast<size_t>(imuReadyScanMaxQueueSize))
+            {
+                PendingScan dropped = std::move(pendingScans.front());
+                pendingScans.pop_front();
+                ++pendingScanDroppedCount;
+                publishPendingScanEvent(
+                    dropped, "drop", "QUEUE_OVERFLOW", 0.0, 0.0,
+                    std::numeric_limits<double>::quiet_NaN(),
+                    std::numeric_limits<double>::quiet_NaN(),
+                    pendingScans.size());
+            }
+        }
+        if (enqueued)
+            drainPendingScans();
+    }
+
+    static int64_t steadyNowNanoseconds()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void publishPipelineTiming(
+        int64_t callbackEnterNs, int64_t cacheEndNs,
+        int64_t processingStartNs, int64_t deskewInfoEndNs, int64_t projectEndNs,
+        int64_t extractionEndNs, int64_t publishEndNs)
+    {
+        if (!enablePipelineTiming)
             return;
-        
-        // 去畸变校正
-        projectPointCloud();
-
-        // 提取有效激光点
-        cloudExtraction();
-
-        publishClouds();
-
-        resetParameters();
+        const int64_t stampNs =
+            static_cast<int64_t>(cloudHeader.stamp.sec) * 1000000000LL +
+            cloudHeader.stamp.nanosec;
+        std::ostringstream stream;
+        stream << "{\"stage\":\"image_summary\",\"stamp_ns\":" << stampNs
+               << ",\"steady_ns\":" << publishEndNs
+               << ",\"ros_now_ns\":" << now().nanoseconds()
+               << ",\"queue_mode\":\"imu_ready\""
+               << ",\"intra_process\":"
+               << (intraProcessEnabled ? "true" : "false")
+               << ",\"pending_depth\":" << currentPendingQueueDepth
+               << ",\"imu_wait_ms\":" << currentImuWaitMs
+               << ",\"scan_age_at_process_ms\":" << currentScanAgeMs
+               << ",\"scan_duration_ms\":" << currentScanDurationMs
+               << ",\"received_total\":"
+               << pendingScanReceivedCount.load()
+               << ",\"enqueued_total\":"
+               << pendingScanEnqueuedCount.load()
+               << ",\"processed_total\":"
+               << pendingScanProcessedCount.load()
+               << ",\"dropped_total\":"
+               << pendingScanDroppedCount.load()
+               << ",\"callback_total_ms\":"
+               << (publishEndNs - callbackEnterNs) * 1e-6
+               << ",\"cache_convert_ms\":"
+               << (cacheEndNs - callbackEnterNs) * 1e-6
+               << ",\"queue_wait_ms\":"
+               << (processingStartNs - cacheEndNs) * 1e-6
+               << ",\"deskew_info_ms\":"
+               << (deskewInfoEndNs - processingStartNs) * 1e-6
+               << ",\"project_ms\":"
+               << (projectEndNs - deskewInfoEndNs) * 1e-6
+               << ",\"extract_ms\":"
+               << (extractionEndNs - projectEndNs) * 1e-6
+               << ",\"publish_ms\":"
+               << (publishEndNs - extractionEndNs) * 1e-6
+               << ",\"input_points\":" << laserCloudIn->size()
+               << ",\"output_points\":" << extractedCloud->size() << "}";
+        std_msgs::msg::String message;
+        message.data = stream.str();
+        pubPipelineTiming->publish(message);
     }
 
     #include <sensor_msgs/msg/point_cloud2.hpp>
@@ -377,109 +539,307 @@ void printPCLCloudInfo(const pcl::PointCloud<PointXYZIRT>::Ptr& cloud)
 }
 
 
-    bool cachePointCloud(const sensor_msgs::msg::PointCloud2::SharedPtr& laserCloudMsg)
+    double scanAgeMilliseconds(double scanEnd) const
     {
-        // 入队 cache point cloud
-        cloudQueue.push_back(*laserCloudMsg);
-        if (cloudQueue.size() <= 2)
-            return false;
-
-        // 取出最早的一帧 convert cloud
-        currentCloudMsg = std::move(cloudQueue.front());
-        cloudQueue.pop_front();
-        if (sensor == SensorType::VELODYNE || sensor == SensorType::LIVOX)
-        {   
-            
-            // 打印转换之前的laser数据
-            // printPointCloud2Info(laserCloudMsg);
-
-            // 转换为pcl点云格式XYZIRT字段
-            pcl::moveFromROSMsg(currentCloudMsg, *laserCloudIn);  
-
-            // 打印转换之后的laser数据
-            // printPCLCloudInfo(laserCloudIn);
-        }
-        else if (sensor == SensorType::OUSTER)
+        const double rosNow = now().seconds();
+        if (!std::isfinite(rosNow) || rosNow <= 0.0 ||
+            !std::isfinite(scanEnd))
         {
-            // Convert to Velodyne format
-            pcl::moveFromROSMsg(currentCloudMsg, *tmpOusterCloudIn);
-            laserCloudIn->points.resize(tmpOusterCloudIn->size());
-            laserCloudIn->is_dense = tmpOusterCloudIn->is_dense;
-            for (size_t i = 0; i < tmpOusterCloudIn->size(); i++)
-            {
-                auto &src = tmpOusterCloudIn->points[i];
-                auto &dst = laserCloudIn->points[i];
-                dst.x = src.x;
-                dst.y = src.y;
-                dst.z = src.z;
-                dst.intensity = src.intensity;
-                dst.ring = src.ring;
-                dst.time = src.t * 1e-9f;
-            }
+            return std::numeric_limits<double>::quiet_NaN();
         }
+        return (rosNow - scanEnd) * 1000.0;
+    }
+
+    void publishPendingScanEvent(
+        const PendingScan & scan,
+        const char * event,
+        const char * reason,
+        double queueWaitMs,
+        double scanAgeMs,
+        double oldestImuTime,
+        double newestImuTime,
+        size_t queueDepth = 0)
+    {
+        if (!enablePipelineTiming)
+            return;
+        const int64_t stampNs =
+            static_cast<int64_t>(scan.header.stamp.sec) * 1000000000LL +
+            scan.header.stamp.nanosec;
+        std::ostringstream stream;
+        stream << "{\"stage\":\"image_queue_event\",\"event\":\""
+               << event << "\",\"reason\":\"" << reason << "\""
+               << ",\"stamp_ns\":" << stampNs
+               << ",\"steady_ns\":" << steadyNowNanoseconds()
+               << ",\"queue_depth\":" << queueDepth
+               << ",\"queue_wait_ms\":" << queueWaitMs
+               << ",\"scan_age_ms\":";
+        if (std::isfinite(scanAgeMs))
+            stream << scanAgeMs;
         else
+            stream << "null";
+        stream << ",\"scan_duration_ms\":"
+               << (scan.scan_end - scan.scan_start) * 1000.0
+               << ",\"oldest_imu_time\":";
+        if (std::isfinite(oldestImuTime))
+            stream << oldestImuTime;
+        else
+            stream << "null";
+        stream << ",\"newest_imu_time\":";
+        if (std::isfinite(newestImuTime))
+            stream << newestImuTime;
+        else
+            stream << "null";
+        stream << ",\"received_total\":"
+               << pendingScanReceivedCount.load()
+               << ",\"enqueued_total\":"
+               << pendingScanEnqueuedCount.load()
+               << ",\"processed_total\":"
+               << pendingScanProcessedCount.load()
+               << ",\"dropped_total\":"
+               << pendingScanDroppedCount.load() << "}";
+        std_msgs::msg::String message;
+        message.data = stream.str();
+        pubPipelineTiming->publish(message);
+    }
+
+    bool preparePendingScan(
+        const sensor_msgs::msg::PointCloud2::SharedPtr & laserCloudMsg,
+        int64_t callbackEnterNs,
+        PendingScan & pendingScan)
+    {
+        pendingScan.header = laserCloudMsg->header;
+        pendingScan.callback_enter_ns = callbackEnterNs;
+        pendingScan.scan_start = stamp2Sec(laserCloudMsg->header.stamp);
+        pendingScan.scan_end = pendingScan.scan_start;
+        pendingScan.cloud.reset(new pcl::PointCloud<PointXYZIRT>());
+
+        bool hasRing = false;
+        bool hasPointTime = false;
+        for (const auto & field : laserCloudMsg->fields)
         {
-            RCLCPP_ERROR_STREAM(get_logger(), "Unknown sensor type: " << int(sensor));
-            rclcpp::shutdown();
+            hasRing = hasRing || field.name == "ring";
+            hasPointTime = hasPointTime || field.name == "time" ||
+                field.name == "t" || field.name == "time_stamp";
         }
+        pendingScan.ring_flag = hasRing ? 1 :
+            (sensor == SensorType::VELODYNE ? 2 : -1);
+        pendingScan.deskew_flag = hasPointTime ? 1 : -1;
 
-        // get timestamp
-        cloudHeader = currentCloudMsg.header;
-        timeScanCur = stamp2Sec(cloudHeader.stamp);
-        timeScanEnd = timeScanCur + laserCloudIn->points.back().time;
-    
-        // remove Nan
-        vector<int> indices;
-        pcl::removeNaNFromPointCloud(*laserCloudIn, *laserCloudIn, indices);
-
-        // check dense flag
-        if (laserCloudIn->is_dense == false)
+        try
         {
-            RCLCPP_ERROR(get_logger(), "Point cloud is not in dense format, please remove NaN points first!");
-            rclcpp::shutdown();
-        }
-
-        // check ring channel
-        // we will skip the ring check in case of velodyne - as we calculate the ring value downstream (line 572)
-        if (ringFlag == 0)
-        {
-            ringFlag = -1;
-            for (int i = 0; i < (int)currentCloudMsg.fields.size(); ++i)
+            if (sensor == SensorType::VELODYNE || sensor == SensorType::LIVOX)
             {
-                if (currentCloudMsg.fields[i].name == "ring")
+                pcl::fromROSMsg(*laserCloudMsg, *pendingScan.cloud);
+            }
+            else if (sensor == SensorType::OUSTER)
+            {
+                pcl::PointCloud<OusterPointXYZIRT> ousterCloud;
+                pcl::fromROSMsg(*laserCloudMsg, ousterCloud);
+                pendingScan.cloud->points.resize(ousterCloud.size());
+                for (size_t i = 0; i < ousterCloud.size(); ++i)
                 {
-                    ringFlag = 1;
-                    break;
+                    const auto & src = ousterCloud.points[i];
+                    auto & dst = pendingScan.cloud->points[i];
+                    dst.x = src.x;
+                    dst.y = src.y;
+                    dst.z = src.z;
+                    dst.intensity = src.intensity;
+                    dst.ring = src.ring;
+                    dst.time = src.t * 1e-9f;
                 }
             }
-            if (ringFlag == -1)
+            else
             {
-                if (sensor == SensorType::VELODYNE) {
-                    ringFlag = 2;
-                } else {
-                    RCLCPP_ERROR(get_logger(), "Point cloud ring channel not available, please configure your point cloud data!");
-                    rclcpp::shutdown();
-                }
+                RCLCPP_ERROR_STREAM(
+                    get_logger(), "Unknown sensor type: " << int(sensor));
+                rclcpp::shutdown();
+                return false;
             }
         }
-
-        // check point time
-        if (deskewFlag == 0)
+        catch (const std::exception & error)
         {
-            deskewFlag = -1;
-            for (auto &field : currentCloudMsg.fields)
-            {
-                if (field.name == "time" || field.name == "t" || field.name == "time_stamp")
-                {
-                    deskewFlag = 1;
-                    break;
-                }
-            }
-            if (deskewFlag == -1)
-                RCLCPP_WARN(get_logger(), "Point cloud timestamp not available, deskew function disabled, system will drift significantly!");
+            ++pendingScanDroppedCount;
+            RCLCPP_ERROR(
+                get_logger(), "Point cloud conversion failed: %s",
+                error.what());
+            publishPendingScanEvent(
+                pendingScan, "drop", "CONVERSION_FAILURE", 0.0,
+                scanAgeMilliseconds(pendingScan.scan_end),
+                std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::quiet_NaN());
+            return false;
         }
 
+        size_t validPointCount = 0;
+        double maximumRelativeTime = 0.0;
+        for (size_t i = 0; i < pendingScan.cloud->points.size(); ++i)
+        {
+            PointXYZIRT point = pendingScan.cloud->points[i];
+            if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+                !std::isfinite(point.z) || !std::isfinite(point.intensity))
+            {
+                continue;
+            }
+            if (hasPointTime)
+            {
+                if (!lio_sam::updateMaximumValidRelativeTime(
+                        point.time, maximumRelativeTime))
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                point.time = 0.0f;
+            }
+            pendingScan.cloud->points[validPointCount++] = point;
+        }
+        pendingScan.cloud->points.resize(validPointCount);
+        pendingScan.cloud->width = validPointCount;
+        pendingScan.cloud->height = 1;
+        pendingScan.cloud->is_dense = true;
+        pendingScan.scan_end = pendingScan.scan_start + maximumRelativeTime;
+        pendingScan.convert_end_ns = steadyNowNanoseconds();
+
+        if (validPointCount == 0 || !std::isfinite(pendingScan.scan_start) ||
+            !std::isfinite(pendingScan.scan_end))
+        {
+            ++pendingScanDroppedCount;
+            publishPendingScanEvent(
+                pendingScan, "drop", "INVALID_OR_EMPTY_CLOUD", 0.0,
+                scanAgeMilliseconds(pendingScan.scan_end),
+                std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::quiet_NaN());
+            return false;
+        }
+        if (pendingScan.ring_flag == -1)
+        {
+            ++pendingScanDroppedCount;
+            RCLCPP_ERROR(
+                get_logger(), "Point cloud ring channel not available");
+            publishPendingScanEvent(
+                pendingScan, "drop", "MISSING_RING_FIELD", 0.0,
+                scanAgeMilliseconds(pendingScan.scan_end),
+                std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::quiet_NaN());
+            return false;
+        }
+        if (!hasPointTime && !missingTimeWarningIssued)
+        {
+            missingTimeWarningIssued = true;
+            RCLCPP_WARN(
+                get_logger(),
+                "Point cloud timestamp not available; deskew is disabled");
+        }
         return true;
+    }
+
+    void processPendingScan(
+        PendingScan && pendingScan,
+        size_t queueDepth,
+        double queueWaitMs,
+        double scanAgeMs)
+    {
+        resetParameters();
+        laserCloudIn = pendingScan.cloud;
+        cloudHeader = pendingScan.header;
+        timeScanCur = pendingScan.scan_start;
+        timeScanEnd = pendingScan.scan_end;
+        ringFlag = pendingScan.ring_flag;
+        deskewFlag = pendingScan.deskew_flag;
+        currentPendingQueueDepth = queueDepth;
+        currentImuWaitMs = queueWaitMs;
+        currentScanAgeMs = scanAgeMs;
+        currentScanDurationMs = (timeScanEnd - timeScanCur) * 1000.0;
+        const int64_t processingStartNs = steadyNowNanoseconds();
+
+        if (!deskewInfo())
+        {
+            ++pendingScanDroppedCount;
+            publishPendingScanEvent(
+                pendingScan, "drop", "IMU_COVERAGE_CHANGED", queueWaitMs,
+                scanAgeMs, std::numeric_limits<double>::quiet_NaN(),
+                std::numeric_limits<double>::quiet_NaN(), queueDepth);
+            resetParameters();
+            return;
+        }
+        const int64_t deskewInfoEndNs = steadyNowNanoseconds();
+
+        projectPointCloud();
+        const int64_t projectEndNs = steadyNowNanoseconds();
+        cloudExtraction();
+        const int64_t extractionEndNs = steadyNowNanoseconds();
+        publishClouds();
+        const int64_t publishEndNs = steadyNowNanoseconds();
+        ++pendingScanProcessedCount;
+
+        publishPipelineTiming(
+            pendingScan.callback_enter_ns, pendingScan.convert_end_ns,
+            processingStartNs, deskewInfoEndNs, projectEndNs,
+            extractionEndNs, publishEndNs);
+        resetParameters();
+    }
+
+    void drainPendingScans()
+    {
+        std::unique_lock<std::mutex> processingLock(
+            scanProcessingLock, std::try_to_lock);
+        if (!processingLock.owns_lock())
+            return;
+
+        while (rclcpp::ok())
+        {
+            bool hasImu = false;
+            double oldestImuTime =
+                std::numeric_limits<double>::quiet_NaN();
+            double newestImuTime =
+                std::numeric_limits<double>::quiet_NaN();
+            {
+                std::lock_guard<std::mutex> lock(imuLock);
+                hasImu = !imuQueue.empty();
+                if (hasImu)
+                {
+                    oldestImuTime = stamp2Sec(imuQueue.front().header.stamp);
+                    newestImuTime = stamp2Sec(imuQueue.back().header.stamp);
+                }
+            }
+
+            PendingScan pendingScan;
+            lio_sam::PendingScanDecision decision;
+            double queueWaitMs = 0.0;
+            double scanAgeMs = 0.0;
+            size_t queueDepth = 0;
+            {
+                std::lock_guard<std::mutex> lock(pendingScanLock);
+                if (pendingScans.empty())
+                    return;
+                const PendingScan & front = pendingScans.front();
+                queueWaitMs =
+                    (steadyNowNanoseconds() - front.callback_enter_ns) * 1e-6;
+                scanAgeMs = scanAgeMilliseconds(front.scan_end);
+                decision = lio_sam::evaluatePendingScan(
+                    front.scan_start, front.scan_end, hasImu,
+                    oldestImuTime, newestImuTime, queueWaitMs, scanAgeMs,
+                    imuReadyScanMaxAgeMs);
+                if (decision == lio_sam::PendingScanDecision::WAIT_FOR_IMU)
+                    return;
+                pendingScan = std::move(pendingScans.front());
+                pendingScans.pop_front();
+                queueDepth = pendingScans.size();
+            }
+
+            if (decision != lio_sam::PendingScanDecision::READY)
+            {
+                ++pendingScanDroppedCount;
+                publishPendingScanEvent(
+                    pendingScan, "drop",
+                    lio_sam::pendingScanDecisionName(decision), queueWaitMs,
+                    scanAgeMs, oldestImuTime, newestImuTime, queueDepth);
+                continue;
+            }
+            processPendingScan(
+                std::move(pendingScan), queueDepth, queueWaitMs, scanAgeMs);
+        }
     }
 
     bool deskewInfo()
@@ -815,21 +1175,20 @@ void printPCLCloudInfo(const pcl::PointCloud<PointXYZIRT>::Ptr& cloud)
     }
 };
 
-int main(int argc, char** argv)
+namespace lio_sam
 {
-    rclcpp::init(argc, argv);
+namespace frontend
+{
 
-    rclcpp::NodeOptions options;
-    options.use_intra_process_comms(true);
-    rclcpp::executors::MultiThreadedExecutor exec;
-
-    auto IP = std::make_shared<ImageProjection>(options);
-    exec.add_node(IP);
-
-    RCLCPP_INFO(rclcpp::get_logger("rclcpp"), "\033[1;32m----> Image Projection Started.\033[0m");
-
-    exec.spin();
-
-    rclcpp::shutdown();
-    return 0;
+rclcpp_components::NodeInstanceWrapper create_image_projection(
+    const rclcpp::NodeOptions & options)
+{
+    rclcpp_components::NodeFactoryTemplate<ImageProjection> factory;
+    return factory.create_node_instance(options);
 }
+
+}  // namespace frontend
+}  // namespace lio_sam
+
+#include <rclcpp_components/register_node_macro.hpp>
+RCLCPP_COMPONENTS_REGISTER_NODE(ImageProjection)

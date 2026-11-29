@@ -27,6 +27,7 @@ from rclpy.time import Time
 from std_msgs.msg import String
 import tf2_ros
 from tf2_ros import TransformBroadcaster
+from yunle_msgs.msg import VehicleStatus
 
 
 def _normalize_quaternion(quaternion):
@@ -79,37 +80,15 @@ def _inverse_transform(transform):
     return inverse_t, inverse_q
 
 
-def _quaternion_slerp(start, end, fraction):
-    start = _normalize_quaternion(start)
-    end = _normalize_quaternion(end)
-    dot = sum(a * b for a, b in zip(start, end))
-    if dot < 0.0:
-        end = tuple(-value for value in end)
-        dot = -dot
-    dot = min(1.0, max(-1.0, dot))
-    if dot > 0.9995:
-        return _normalize_quaternion(tuple(
-            start[index] + fraction * (end[index] - start[index])
-            for index in range(4)))
-    theta = math.acos(dot)
-    sin_theta = math.sin(theta)
-    return tuple(
-        (math.sin((1.0 - fraction) * theta) * start[index]
-         + math.sin(fraction * theta) * end[index]) / sin_theta
-        for index in range(4))
-
-
 class MapOdomAuthority(Node):
     """Validate localization generations and broadcast their accepted TF."""
 
     MAX_FITNESS_SCORE = 0.05
     DIRECT_ACCEPT_THRESHOLD = 0.025
     MAX_RESULT_CLOUD_AGE_NS = 120_000_000_000
-    # The continuous odom layer can drift by more than 5 cm/s even while the
-    # scan-to-map pose remains stable.  Follow accepted global corrections at
-    # 10 cm/s; the static-footprint gate still validates every published step.
-    MAX_TRANSLATION_RATE = 0.10
-    MAX_ROTATION_RATE = math.radians(0.5)
+    MAX_CORRECTION_AGE_NS = 500_000_000
+    VEHICLE_STATUS_MAX_AGE_NS = 500_000_000
+    VEHICLE_STOP_SPEED_MPS = 0.01
     SMALL_CORRECTION_TRANSLATION = 0.05
     SMALL_CORRECTION_ROTATION = math.radians(1.0)
 
@@ -129,7 +108,13 @@ class MapOdomAuthority(Node):
         self._last_correction_epoch = 0
         self._rejected_correction_epochs = set()
         self._dynamic_fault_latched = False
-        self._last_update_ns = 0
+        self._correction_guard_degraded = False
+        self._stationary_relocalization_latched = False
+        self._correction_guard_reason = ''
+        self._vehicle_speed_mps = math.inf
+        self._vehicle_status_received_ns = 0
+        self._status_state = 'WAITING'
+        self._status_reason = 'waiting for an active localization session'
         self._footprint_checkers = {}
         self._latest_odom_base = None
         self.declare_parameter(
@@ -158,13 +143,26 @@ class MapOdomAuthority(Node):
             self.lio_correction_callback,
             20,
         )
+        self._vehicle_status_sub = self.create_subscription(
+            VehicleStatus,
+            '/vehicle_status',
+            self.vehicle_status_callback,
+            20,
+        )
         self._fault_pub = self.create_publisher(
             String, '/lio_sam/localization_fault', 10)
+        status_qos = QoSProfile(depth=1)
+        status_qos.reliability = ReliabilityPolicy.RELIABLE
+        status_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        self._status_pub = self.create_publisher(
+            String, '/lio_sam/map_odom_status', status_qos)
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(
             self._tf_buffer, self)
         self._tf_broadcaster = TransformBroadcaster(self)
         self._timer = self.create_timer(0.1, self.publish_transform)
+        self._publish_guard_status_locked(
+            self._status_state, self._status_reason)
         self.get_logger().info('map->odom 唯一发布器已启动，等待定位会话')
 
     def _acquire_authority_lock(self):
@@ -240,29 +238,31 @@ class MapOdomAuthority(Node):
         angle = 2.0 * math.acos(min(1.0, abs(relative[1][3])))
         return translation, angle
 
-    @classmethod
-    def _step_toward(cls, current, target, dt):
-        translation_distance, rotation_distance = cls._transform_distance(
-            current, target)
-        if translation_distance < 1e-9 and rotation_distance < 1e-9:
-            return target
-        fraction = 1.0
-        if translation_distance > 1e-9:
-            fraction = min(
-                fraction,
-                cls.MAX_TRANSLATION_RATE * dt / translation_distance)
-        if rotation_distance > 1e-9:
-            fraction = min(
-                fraction,
-                cls.MAX_ROTATION_RATE * dt / rotation_distance)
-        fraction = min(1.0, max(0.0, fraction))
-        translation = tuple(
-            current[0][index]
-            + fraction * (target[0][index] - current[0][index])
-            for index in range(3))
-        quaternion = _quaternion_slerp(
-            current[1], target[1], fraction)
-        return translation, quaternion
+    @staticmethod
+    def _planar_transform_distance(left, right):
+        relative = _compose_transform(_inverse_transform(left), right)
+        translation = math.hypot(relative[0][0], relative[0][1])
+        qx, qy, qz, qw = relative[1]
+        yaw = math.atan2(
+            2.0 * (qw * qz + qx * qy),
+            1.0 - 2.0 * (qy * qy + qz * qz),
+        )
+        return translation, abs(yaw), abs(relative[0][2])
+
+    @staticmethod
+    def _planarize_target(current, target):
+        """Keep map->odom a 2-D transform; vertical odometry stays local."""
+        tx, ty, _ = target[0]
+        qx, qy, qz, qw = target[1]
+        yaw = math.atan2(
+            2.0 * (qw * qz + qx * qy),
+            1.0 - 2.0 * (qy * qy + qz * qz),
+        )
+        half = yaw * 0.5
+        return (
+            (tx, ty, current[0][2]),
+            (0.0, 0.0, math.sin(half), math.cos(half)),
+        )
 
     def _footprint_checker_locked(self):
         if not self._active_map_id:
@@ -310,6 +310,53 @@ class MapOdomAuthority(Node):
         self._fault_pub.publish(message)
         self.get_logger().error(reason)
 
+    def _publish_guard_status_locked(self, state, reason=''):
+        self._status_state = state
+        self._status_reason = reason
+        message = String()
+        message.data = f'{state}: {reason}' if reason else state
+        status_pub = getattr(self, '_status_pub', None)
+        if status_pub is not None:
+            status_pub.publish(message)
+        if state == 'DEGRADED':
+            self.get_logger().warning(message.data)
+        else:
+            self.get_logger().info(message.data)
+
+    def _publish_status_heartbeat_locked(self):
+        message = String()
+        message.data = (
+            f'{self._status_state}: {self._status_reason}'
+            if self._status_reason else self._status_state)
+        self._status_pub.publish(message)
+
+    def vehicle_status_callback(self, message):
+        with self._lock:
+            speed_kmh = float(message.cur_speed)
+            self._vehicle_speed_mps = (
+                abs(speed_kmh) / 3.6 if math.isfinite(speed_kmh) else math.inf)
+            self._vehicle_status_received_ns = (
+                self.get_clock().now().nanoseconds)
+
+    def _vehicle_is_stopped_locked(self):
+        if self._vehicle_status_received_ns <= 0:
+            return False
+        age_ns = (
+            self.get_clock().now().nanoseconds
+            - self._vehicle_status_received_ns)
+        return (
+            0 <= age_ns <= self.VEHICLE_STATUS_MAX_AGE_NS
+            and self._vehicle_speed_mps <= self.VEHICLE_STOP_SPEED_MPS
+        )
+
+    def _enter_correction_guard_locked(self, reason):
+        if not self._correction_guard_degraded:
+            self._publish_guard_status_locked('DEGRADED', reason)
+        self._correction_guard_degraded = True
+        self._stationary_relocalization_latched = True
+        self._correction_guard_reason = reason
+        self._target_map_odom = None
+
     def lio_correction_callback(self, message):
         with self._lock:
             if not self._active_session_id or self._accepted_pose is None:
@@ -330,8 +377,21 @@ class MapOdomAuthority(Node):
             if epoch < self._last_correction_epoch:
                 return False
             if epoch == self._last_correction_epoch and epoch != 0:
-                return True
+                return not self._correction_guard_degraded
             if self._dynamic_fault_latched:
+                return False
+
+            correction_stamp_ns = self._stamp_to_ns(message.header.stamp)
+            try:
+                correction_age_ns = (
+                    self.get_clock().now().nanoseconds - correction_stamp_ns)
+            except (AttributeError, RuntimeError):
+                correction_age_ns = 0
+            if (correction_age_ns < -self.MAX_CORRECTION_AGE_NS or
+                    correction_age_ns > self.MAX_CORRECTION_AGE_NS):
+                self._last_correction_epoch = epoch
+                self._enter_correction_guard_locked(
+                    f'correction age {correction_age_ns / 1e9:.3f}s outside ±0.500s')
                 return False
             if not message.accepted:
                 self._dynamic_fault_latched = True
@@ -360,14 +420,16 @@ class MapOdomAuthority(Node):
                     current_map_odom, _inverse_transform(lio_map_odom))
             target = _compose_transform(
                 self._map_lio_transform, lio_map_odom)
-            translation, rotation = self._transform_distance(
+            target = self._planarize_target(current_map_odom, target)
+            translation, rotation, _ = self._planar_transform_distance(
                 current_map_odom, target)
 
-            # This is the backlog between the currently rate-limited map->odom
-            # transform and its accepted target.  It is allowed to accumulate
-            # while odom drifts and must not be classified as a single pose
-            # jump.  The instantaneous scan-to-map residual is validated by
-            # LIO before this message is accepted.
+            if self._correction_guard_degraded:
+                self._last_correction_epoch = epoch
+                self.get_logger().warning(
+                    '保持当前 map->odom，等待静止重定位: '
+                    f'epoch={epoch}, reason={self._correction_guard_reason}')
+                return False
 
             residual_translation = abs(float(message.translation_residual))
             residual_rotation = abs(float(message.yaw_residual))
@@ -377,11 +439,11 @@ class MapOdomAuthority(Node):
             )
             if is_medium:
                 self.get_logger().warning(
-                    '接受中等动态修正并限速跟随: '
+                    '接受中等动态修正并直接应用目标: '
                     f'epoch={epoch}, residual_translation='
                     f'{residual_translation:.6f}, residual_rotation='
-                    f'{residual_rotation:.6f}, target_backlog_translation='
-                    f'{translation:.6f}, target_backlog_rotation='
+                    f'{residual_rotation:.6f}, target_translation='
+                    f'{translation:.6f}, target_rotation='
                     f'{rotation:.6f}')
 
             self._target_map_odom = target
@@ -413,10 +475,14 @@ class MapOdomAuthority(Node):
                 self._last_correction_epoch = 0
                 self._rejected_correction_epochs.clear()
                 self._dynamic_fault_latched = False
-                self._last_update_ns = 0
+                self._correction_guard_degraded = False
+                self._correction_guard_reason = ''
             self._active_session_id = message.session_id
             self._active_map_id = message.map_id
             self._session_start_ns = int(message.session_start_ns)
+            if changed:
+                self._publish_guard_status_locked(
+                    'WAITING', 'waiting for a valid localization result')
             self.get_logger().info(
                 '激活定位会话: '
                 f'session={message.session_id}, map={message.map_id}')
@@ -495,6 +561,31 @@ class MapOdomAuthority(Node):
             self.get_logger().error('拒绝无效定位位姿')
             return False
 
+        was_guarded = (
+            self._correction_guard_degraded
+            or self._stationary_relocalization_latched)
+        if was_guarded and not self._vehicle_is_stopped_locked():
+            self.get_logger().error(
+                '拒绝在车辆未确认静止时重基准 map->odom')
+            self._publish_guard_status_locked(
+                'RELOCALIZATION_REQUIRED',
+                'valid relocalization received but fresh stationary vehicle '
+                'feedback is required')
+            return False
+        if was_guarded:
+            candidate_map_odom = self._pose_to_transform(message.pose)
+            footprint_legal, footprint_reason = (
+                self._candidate_footprint_legal_locked(candidate_map_odom))
+            if not footprint_legal:
+                self.get_logger().error(
+                    '拒绝在静止重定位后恢复运动：'
+                    f'{footprint_reason}')
+                self._publish_guard_status_locked(
+                    'RELOCALIZATION_REQUIRED',
+                    'stationary relocalization footprint is not legal: '
+                    f'{footprint_reason}')
+                return False
+
         self._accepted_pose = message.pose
         self._current_map_odom = self._pose_to_transform(message.pose)
         self._target_map_odom = None
@@ -503,7 +594,13 @@ class MapOdomAuthority(Node):
         self._last_correction_epoch = 0
         self._rejected_correction_epochs.clear()
         self._dynamic_fault_latched = False
-        self._last_update_ns = 0
+        self._correction_guard_degraded = False
+        self._stationary_relocalization_latched = False
+        self._correction_guard_reason = ''
+        self._publish_guard_status_locked(
+            'ACTIVE',
+            'stationary relocalization accepted'
+            if was_guarded else 'initial localization accepted')
         self.get_logger().info(
             '定位结果已成为唯一 map->odom 来源: '
             f'session={message.session_id}, map={message.map_id}, '
@@ -523,31 +620,28 @@ class MapOdomAuthority(Node):
         self._last_correction_epoch = 0
         self._rejected_correction_epochs.clear()
         self._dynamic_fault_latched = False
-        self._last_update_ns = 0
+        self._correction_guard_degraded = False
+        self._correction_guard_reason = ''
+        self._publish_guard_status_locked(
+            'INACTIVE', 'localization session is not active')
 
     def publish_transform(self):
         with self._lock:
+            self._publish_status_heartbeat_locked()
             current = self._current_map_odom
             session_id = self._active_session_id
             map_id = self._active_map_id
             if current is None or not session_id:
                 return
 
-            now_ns = self.get_clock().now().nanoseconds
             if self._target_map_odom is not None:
-                dt = 0.1 if self._last_update_ns <= 0 else max(
-                    0.0, min(0.5, (now_ns - self._last_update_ns) / 1e9))
-                candidate = self._step_toward(
-                    current, self._target_map_odom, dt)
+                candidate = self._target_map_odom
                 legal, reason = self._candidate_footprint_legal_locked(
                     candidate)
                 if legal:
                     current = candidate
                     self._current_map_odom = current
-                    remaining = self._transform_distance(
-                        current, self._target_map_odom)
-                    if remaining[0] < 1e-6 and remaining[1] < 1e-6:
-                        self._target_map_odom = None
+                    self._target_map_odom = None
                 else:
                     if reason.startswith('odom -> base_link unavailable'):
                         self.get_logger().warning(reason)
@@ -557,7 +651,6 @@ class MapOdomAuthority(Node):
                         self._publish_dynamic_fault_locked(
                             'MAP_ODOM_CORRECTION_FOOTPRINT_REJECTED: '
                             f'{reason}')
-            self._last_update_ns = now_ns
 
         transform = TransformStamped()
         transform.header.stamp = self.get_clock().now().to_msg()
