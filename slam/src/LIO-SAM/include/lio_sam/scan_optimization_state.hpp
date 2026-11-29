@@ -136,6 +136,17 @@ private:
     int no_improvement_iterations_ = 0;
 };
 
+inline bool shouldStopForNoImprovement(
+    bool improvement_stalled,
+    double mean_abs_residual,
+    double minimum_residual)
+{
+    return improvement_stalled &&
+        std::isfinite(mean_abs_residual) &&
+        std::isfinite(minimum_residual) &&
+        mean_abs_residual >= std::max(0.0, minimum_residual);
+}
+
 }  // namespace lio_sam
 
 #endif  // LIO_SAM__SCAN_OPTIMIZATION_STATE_HPP_

@@ -211,8 +211,9 @@ public:
     double scanPredictionHardLimitSec = 1.0;
     double scanToMapTimeBudgetMs = 75.0;
     int scanToMapMaxIterations = 12;
-    int scanToMapNoImprovementLimit = 2;
+    int scanToMapNoImprovementLimit = 5;
     double scanToMapMinRelativeImprovement = 0.001;
+    double scanToMapNoImprovementResidualThreshold = 0.1;
     bool scanToMapEnableNoImprovementExit = true;
     struct IterationDiagnostic
     {
@@ -269,13 +270,18 @@ public:
         get_parameter("scanToMapTimeBudgetMs", scanToMapTimeBudgetMs);
         declare_parameter("scanToMapMaxIterations", 12);
         get_parameter("scanToMapMaxIterations", scanToMapMaxIterations);
-        declare_parameter("scanToMapNoImprovementLimit", 2);
+        declare_parameter("scanToMapNoImprovementLimit", 5);
         get_parameter(
             "scanToMapNoImprovementLimit", scanToMapNoImprovementLimit);
         declare_parameter("scanToMapMinRelativeImprovement", 0.001);
         get_parameter(
             "scanToMapMinRelativeImprovement",
             scanToMapMinRelativeImprovement);
+        declare_parameter(
+            "scanToMapNoImprovementResidualThreshold", 0.1);
+        get_parameter(
+            "scanToMapNoImprovementResidualThreshold",
+            scanToMapNoImprovementResidualThreshold);
         declare_parameter("scanToMapEnableNoImprovementExit", true);
         get_parameter(
             "scanToMapEnableNoImprovementExit", scanToMapEnableNoImprovementExit);
@@ -289,6 +295,8 @@ public:
             1, scanToMapNoImprovementLimit);
         scanToMapMinRelativeImprovement = std::min(
             1.0, std::max(0.0, scanToMapMinRelativeImprovement));
+        scanToMapNoImprovementResidualThreshold = std::max(
+            0.0, scanToMapNoImprovementResidualThreshold);
         ISAM2Params parameters;
         parameters.relinearizeThreshold = 0.1;
         parameters.relinearizeSkip = 1;
@@ -792,6 +800,8 @@ public:
                        << scanOptimizationResult.elapsed_ms
                        << "; no_improvement_iterations="
                        << scanOptimizationResult.no_improvement_iterations
+                       << "; no_improvement_residual_threshold="
+                       << scanToMapNoImprovementResidualThreshold
                        << "; correction_translation="
                        << scanCorrectionTranslation
                        << "; correction_rotation=" << scanCorrectionRotation
@@ -2184,10 +2194,27 @@ public:
                     isDegenerate = true;
                     return;
                 }
-                const bool noImprovement = improvementTracker.update(
+                const bool improvementStalled = improvementTracker.update(
                     scanOptimizationResult.mean_abs_residual);
                 scanOptimizationResult.no_improvement_iterations =
                     improvementTracker.noImprovementIterations();
+                const bool noImprovement =
+                    lio_sam::shouldStopForNoImprovement(
+                        improvementStalled,
+                        scanOptimizationResult.mean_abs_residual,
+                        scanToMapNoImprovementResidualThreshold);
+                if (timeBudgetExceeded())
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
+                    return;
+                }
+                if (noImprovement && scanToMapEnableNoImprovementExit)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::NO_IMPROVEMENT);
+                    return;
+                }
 
                 // 位姿估计
                 const LmStepStatus stepStatus = LMOptimization(iterCount);
@@ -2234,12 +2261,6 @@ public:
                     finishOptimization(
                         lio_sam::ScanOptimizationStatus::NUMERIC_FAILURE);
                     isDegenerate = true;
-                    return;
-                }
-                if (noImprovement && scanToMapEnableNoImprovementExit)
-                {
-                    finishOptimization(
-                        lio_sam::ScanOptimizationStatus::NO_IMPROVEMENT);
                     return;
                 }
             }

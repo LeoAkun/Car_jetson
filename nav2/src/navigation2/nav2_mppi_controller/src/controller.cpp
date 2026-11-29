@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <stdint.h>
+#include <algorithm>
 #include <chrono>
+#include <cinttypes>
 #include "nav2_mppi_controller/controller.hpp"
 #include "nav2_mppi_controller/tools/utils.hpp"
 
@@ -36,6 +37,8 @@ void MPPIController::configure(
   auto node = parent_.lock();
   clock_ = node->get_clock();
   last_time_called_ = clock_->now();
+  timing_stats_ = TimingStats{};
+  timing_stats_.window_start = std::chrono::steady_clock::now();
   // Get high-level controller parameters
   auto getParam = parameters_handler_->getParamGetter(name_);
   getParam(visualize_, "visualize", false);
@@ -82,6 +85,7 @@ geometry_msgs::msg::TwistStamped MPPIController::computeVelocityCommands(
   const geometry_msgs::msg::Twist & robot_speed,
   nav2_core::GoalChecker * goal_checker)
 {
+  const auto call_start = std::chrono::steady_clock::now();
   // std::cout << "mppi控制器" << std::endl;
 #ifdef BENCHMARK_TESTING
   auto start = std::chrono::system_clock::now();
@@ -96,7 +100,9 @@ geometry_msgs::msg::TwistStamped MPPIController::computeVelocityCommands(
   nav_msgs::msg::Path transformed_plan = path_handler_.transformPath(robot_pose);
 
   nav2_costmap_2d::Costmap2D * costmap = costmap_ros_->getCostmap();
+  const auto lock_wait_start = std::chrono::steady_clock::now();
   std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> costmap_lock(*(costmap->getMutex()));
+  const auto lock_acquired = std::chrono::steady_clock::now();
 
   // 打印costmap信息
 // {
@@ -140,11 +146,14 @@ geometry_msgs::msg::TwistStamped MPPIController::computeVelocityCommands(
 //   }
 // }
 
+  const auto eval_start = std::chrono::steady_clock::now();
   geometry_msgs::msg::TwistStamped cmd =
-    optimizer_.evalControl(robot_pose, robot_speed, transformed_plan, goal_checker); // 计算速度
-    RCLCPP_DEBUG(logger_, "cmd_vel: linear.x=%.3f, linear.y=%.3f, angular.z=%.3f",
-              cmd.twist.linear.x, cmd.twist.linear.y, cmd.twist.angular.z);
-              
+    optimizer_.evalControl(robot_pose, robot_speed, transformed_plan, goal_checker);  // 计算速度
+  const auto eval_end = std::chrono::steady_clock::now();
+  RCLCPP_DEBUG(
+    logger_, "cmd_vel: linear.x=%.3f, linear.y=%.3f, angular.z=%.3f",
+    cmd.twist.linear.x, cmd.twist.linear.y, cmd.twist.angular.z);
+
 #ifdef BENCHMARK_TESTING
   auto end = std::chrono::system_clock::now();
   auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
@@ -153,6 +162,51 @@ geometry_msgs::msg::TwistStamped MPPIController::computeVelocityCommands(
 
   if (visualize_) {
     visualize(std::move(transformed_plan));
+  }
+
+  // Do not hold the costmap mutex while aggregating or emitting timing diagnostics.
+  costmap_lock.unlock();
+  const auto call_end = std::chrono::steady_clock::now();
+  const double total_ms =
+    std::chrono::duration<double, std::milli>(call_end - call_start).count();
+  const double lock_wait_ms =
+    std::chrono::duration<double, std::milli>(lock_acquired - lock_wait_start).count();
+  const double eval_ms =
+    std::chrono::duration<double, std::milli>(eval_end - eval_start).count();
+  const double other_ms = std::max(0.0, total_ms - lock_wait_ms - eval_ms);
+
+  ++timing_stats_.calls;
+  timing_stats_.total_sum_ms += total_ms;
+  timing_stats_.total_max_ms = std::max(timing_stats_.total_max_ms, total_ms);
+  timing_stats_.total_over_50_ms += total_ms > 50.0;
+  timing_stats_.total_over_75_ms += total_ms > 75.0;
+  timing_stats_.total_over_100_ms += total_ms > 100.0;
+  timing_stats_.lock_wait_sum_ms += lock_wait_ms;
+  timing_stats_.lock_wait_max_ms = std::max(timing_stats_.lock_wait_max_ms, lock_wait_ms);
+  timing_stats_.eval_sum_ms += eval_ms;
+  timing_stats_.eval_max_ms = std::max(timing_stats_.eval_max_ms, eval_ms);
+  timing_stats_.other_sum_ms += other_ms;
+  timing_stats_.other_max_ms = std::max(timing_stats_.other_max_ms, other_ms);
+
+  if (call_end - timing_stats_.window_start >= std::chrono::seconds(5)) {
+    const double divisor =
+      timing_stats_.calls > 0 ? static_cast<double>(timing_stats_.calls) : 1.0;
+    RCLCPP_INFO(
+      logger_,
+      "MPPI_TIMING calls=%" PRIu64 " total_avg_ms=%.3f total_max_ms=%.3f "
+      "total_over_50=%" PRIu64 " total_over_75=%" PRIu64 " total_over_100=%" PRIu64 " "
+      "lock_wait_avg_ms=%.3f lock_wait_max_ms=%.3f "
+      "eval_avg_ms=%.3f eval_max_ms=%.3f other_avg_ms=%.3f other_max_ms=%.3f",
+      timing_stats_.calls,
+      timing_stats_.total_sum_ms / divisor, timing_stats_.total_max_ms,
+      timing_stats_.total_over_50_ms,
+      timing_stats_.total_over_75_ms,
+      timing_stats_.total_over_100_ms,
+      timing_stats_.lock_wait_sum_ms / divisor, timing_stats_.lock_wait_max_ms,
+      timing_stats_.eval_sum_ms / divisor, timing_stats_.eval_max_ms,
+      timing_stats_.other_sum_ms / divisor, timing_stats_.other_max_ms);
+    timing_stats_ = TimingStats{};
+    timing_stats_.window_start = call_end;
   }
 
   return cmd;

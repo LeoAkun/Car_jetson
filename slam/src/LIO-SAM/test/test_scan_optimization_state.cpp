@@ -161,4 +161,27 @@ TEST(ResidualImprovementTracker, MeaningfulImprovementResetsTheStreak)
     EXPECT_FALSE(tracker.update(0.9895));
     EXPECT_EQ(tracker.noImprovementIterations(), 1);
 }
+
+TEST(ResidualImprovementTracker, StopsAfterFiveConsecutiveNonimprovements)
+{
+    lio_sam::ResidualImprovementTracker tracker(5, 0.001);
+
+    EXPECT_FALSE(tracker.update(0.2));
+    EXPECT_FALSE(tracker.update(0.1999));
+    EXPECT_FALSE(tracker.update(0.1998));
+    EXPECT_FALSE(tracker.update(0.1997));
+    EXPECT_FALSE(tracker.update(0.1996));
+    EXPECT_TRUE(tracker.update(0.1995));
+    EXPECT_EQ(tracker.noImprovementIterations(), 5);
+}
+
+TEST(ResidualImprovementTracker, StallExitRequiresHighAbsoluteResidual)
+{
+    EXPECT_FALSE(lio_sam::shouldStopForNoImprovement(true, 0.0999, 0.1));
+    EXPECT_TRUE(lio_sam::shouldStopForNoImprovement(true, 0.1, 0.1));
+    EXPECT_TRUE(lio_sam::shouldStopForNoImprovement(true, 0.2, 0.1));
+    EXPECT_FALSE(lio_sam::shouldStopForNoImprovement(false, 0.2, 0.1));
+    EXPECT_FALSE(lio_sam::shouldStopForNoImprovement(
+        true, std::numeric_limits<double>::quiet_NaN(), 0.1));
+}
 }  // namespace

@@ -262,6 +262,10 @@ protected:
   // Last time the controller generated a valid command
   rclcpp::Time last_valid_cmd_time_;
 
+  // Steady-clock duration of the most recent controller plugin invocation.
+  // Written and read by the FollowPath control thread only.
+  double last_controller_plugin_time_ms_{0.0};
+
   // Current path container
   nav_msgs::msg::Path current_path_;
 

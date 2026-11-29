@@ -15,6 +15,8 @@
 #ifndef NAV2_MPPI_CONTROLLER__CONTROLLER_HPP_
 #define NAV2_MPPI_CONTROLLER__CONTROLLER_HPP_
 
+#include <chrono>
+#include <cstdint>
 #include <string>
 #include <memory>
 
@@ -125,6 +127,23 @@ protected:
   double reset_period_;
   // Last time computeVelocityCommands was called
   rclcpp::Time last_time_called_;
+
+  struct TimingStats
+  {
+    std::chrono::steady_clock::time_point window_start{};
+    uint64_t calls{0};
+    uint64_t total_over_50_ms{0};
+    uint64_t total_over_75_ms{0};
+    uint64_t total_over_100_ms{0};
+    double total_sum_ms{0.0};
+    double total_max_ms{0.0};
+    double lock_wait_sum_ms{0.0};
+    double lock_wait_max_ms{0.0};
+    double eval_sum_ms{0.0};
+    double eval_max_ms{0.0};
+    double other_sum_ms{0.0};
+    double other_max_ms{0.0};
+  } timing_stats_;
 };
 
 }  // namespace nav2_mppi_controller

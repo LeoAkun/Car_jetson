@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
 #include <chrono>
+#include <cinttypes>
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <string>
@@ -384,7 +387,40 @@ void ControllerServer::computeControl()
 
     last_valid_cmd_time_ = now();
     rclcpp::WallRate loop_rate(controller_frequency_);
+    auto timing_window_start = std::chrono::steady_clock::now();
+    auto previous_loop_start = timing_window_start;
+    bool have_previous_loop_start = false;
+    uint64_t work_samples = 0;
+    uint64_t work_over_50_ms = 0;
+    uint64_t work_over_75_ms = 0;
+    uint64_t work_over_100_ms = 0;
+    uint64_t start_samples = 0;
+    uint64_t start_over_50_ms = 0;
+    uint64_t start_over_75_ms = 0;
+    uint64_t start_over_100_ms = 0;
+    double work_sum_ms = 0.0;
+    double work_max_ms = 0.0;
+    double start_sum_ms = 0.0;
+    double start_max_ms = 0.0;
+    double plugin_sum_ms = 0.0;
+    double plugin_max_ms = 0.0;
+    double remaining_sum_ms = 0.0;
+    double remaining_max_ms = 0.0;
     while (rclcpp::ok()) {
+      const auto loop_start = std::chrono::steady_clock::now();
+      if (have_previous_loop_start) {
+        const double start_to_start_ms =
+          std::chrono::duration<double, std::milli>(loop_start - previous_loop_start).count();
+        ++start_samples;
+        start_sum_ms += start_to_start_ms;
+        start_max_ms = std::max(start_max_ms, start_to_start_ms);
+        start_over_50_ms += start_to_start_ms > 50.0;
+        start_over_75_ms += start_to_start_ms > 75.0;
+        start_over_100_ms += start_to_start_ms > 100.0;
+      }
+      previous_loop_start = loop_start;
+      have_previous_loop_start = true;
+
       if (action_server_ == nullptr || !action_server_->is_server_active()) {
         RCLCPP_DEBUG(get_logger(), "Action server unavailable or inactive. Stopping.");
         return;
@@ -412,11 +448,63 @@ void ControllerServer::computeControl()
         break;
       }
 
+      const auto work_end = std::chrono::steady_clock::now();
+      const double work_ms =
+        std::chrono::duration<double, std::milli>(work_end - loop_start).count();
+      const double remaining_ms = std::max(0.0, work_ms - last_controller_plugin_time_ms_);
+      ++work_samples;
+      work_sum_ms += work_ms;
+      work_max_ms = std::max(work_max_ms, work_ms);
+      work_over_50_ms += work_ms > 50.0;
+      work_over_75_ms += work_ms > 75.0;
+      work_over_100_ms += work_ms > 100.0;
+      plugin_sum_ms += last_controller_plugin_time_ms_;
+      plugin_max_ms = std::max(plugin_max_ms, last_controller_plugin_time_ms_);
+      remaining_sum_ms += remaining_ms;
+      remaining_max_ms = std::max(remaining_max_ms, remaining_ms);
+
+      if (work_end - timing_window_start >= 5s) {
+        const double work_divisor = work_samples > 0 ? static_cast<double>(work_samples) : 1.0;
+        const double start_divisor = start_samples > 0 ? static_cast<double>(start_samples) : 1.0;
+        RCLCPP_INFO(
+          get_logger(),
+          "CONTROL_TIMING work_samples=%" PRIu64 " work_avg_ms=%.3f work_max_ms=%.3f "
+          "work_over_50=%" PRIu64 " work_over_75=%" PRIu64 " work_over_100=%" PRIu64 " "
+          "start_samples=%" PRIu64 " start_avg_ms=%.3f start_max_ms=%.3f "
+          "start_over_50=%" PRIu64 " start_over_75=%" PRIu64 " start_over_100=%" PRIu64 " "
+          "plugin_avg_ms=%.3f plugin_max_ms=%.3f remaining_avg_ms=%.3f "
+          "remaining_max_ms=%.3f",
+          work_samples, work_sum_ms / work_divisor, work_max_ms,
+          work_over_50_ms, work_over_75_ms, work_over_100_ms,
+          start_samples, start_sum_ms / start_divisor, start_max_ms,
+          start_over_50_ms, start_over_75_ms, start_over_100_ms,
+          plugin_sum_ms / work_divisor, plugin_max_ms,
+          remaining_sum_ms / work_divisor, remaining_max_ms);
+
+        timing_window_start = work_end;
+        work_samples = 0;
+        work_over_50_ms = 0;
+        work_over_75_ms = 0;
+        work_over_100_ms = 0;
+        start_samples = 0;
+        start_over_50_ms = 0;
+        start_over_75_ms = 0;
+        start_over_100_ms = 0;
+        work_sum_ms = 0.0;
+        work_max_ms = 0.0;
+        start_sum_ms = 0.0;
+        start_max_ms = 0.0;
+        plugin_sum_ms = 0.0;
+        plugin_max_ms = 0.0;
+        remaining_sum_ms = 0.0;
+        remaining_max_ms = 0.0;
+      }
+
       if (!loop_rate.sleep()) {
-      RCLCPP_WARN_THROTTLE(
-        get_logger(), *get_clock(), 5000,
-        "Control loop missed its desired rate of %.4fHz",
-        controller_frequency_);
+        RCLCPP_WARN_THROTTLE(
+          get_logger(), *get_clock(), 5000,
+          "Control loop missed its desired rate of %.4fHz",
+          controller_frequency_);
       }
     }
   } catch (nav2_core::PlannerException & e) {
@@ -479,26 +567,32 @@ void ControllerServer::computeAndPublishVelocity()
 
   geometry_msgs::msg::TwistStamped cmd_vel_2d;
 
+  const auto plugin_start = std::chrono::steady_clock::now();
+  last_controller_plugin_time_ms_ = 0.0;
   try {
     cmd_vel_2d = // 调用插件，将位姿传给插件
       controllers_[current_controller_]->computeVelocityCommands(
       pose,
       nav_2d_utils::twist2Dto3D(twist),
       goal_checkers_[current_goal_checker_].get());
-      
-      // std::cout << std::fixed << std::setprecision(4);
-      // std::cout << "\n-----------------------------\n";
-      // std::cout << "当前控制器: " << current_controller_ << std::endl;
-      // std::cout << "cmd_vel_2d.twist.linear.x: " << cmd_vel_2d.twist.linear.x << " m/s\n";
-      // std::cout << "cmd_vel_2d.twist.linear.y: " << cmd_vel_2d.twist.linear.y << " m/s\n";
-      // std::cout << "cmd_vel_2d.twist.linear.z: " << cmd_vel_2d.twist.linear.z << " m/s\n";
-      // std::cout << "cmd_vel_2d.twist.angular.x: " << cmd_vel_2d.twist.angular.x << " rad/s\n";
-      // std::cout << "cmd_vel_2d.twist.angular.y: " << cmd_vel_2d.twist.angular.y << " rad/s\n";
-      // std::cout << "cmd_vel_2d.twist.angular.z: " << cmd_vel_2d.twist.angular.z << " rad/s\n";
-      // std::cout << "-----------------------------\n" << std::endl;
+    last_controller_plugin_time_ms_ = std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - plugin_start).count();
+
+    // std::cout << std::fixed << std::setprecision(4);
+    // std::cout << "\n-----------------------------\n";
+    // std::cout << "当前控制器: " << current_controller_ << std::endl;
+    // std::cout << "cmd_vel_2d.twist.linear.x: " << cmd_vel_2d.twist.linear.x << " m/s\n";
+    // std::cout << "cmd_vel_2d.twist.linear.y: " << cmd_vel_2d.twist.linear.y << " m/s\n";
+    // std::cout << "cmd_vel_2d.twist.linear.z: " << cmd_vel_2d.twist.linear.z << " m/s\n";
+    // std::cout << "cmd_vel_2d.twist.angular.x: " << cmd_vel_2d.twist.angular.x << " rad/s\n";
+    // std::cout << "cmd_vel_2d.twist.angular.y: " << cmd_vel_2d.twist.angular.y << " rad/s\n";
+    // std::cout << "cmd_vel_2d.twist.angular.z: " << cmd_vel_2d.twist.angular.z << " rad/s\n";
+    // std::cout << "-----------------------------\n" << std::endl;
 
     last_valid_cmd_time_ = now();
   } catch (nav2_core::PlannerException & e) {
+    last_controller_plugin_time_ms_ = std::chrono::duration<double, std::milli>(
+      std::chrono::steady_clock::now() - plugin_start).count();
     if (failure_tolerance_ > 0 || failure_tolerance_ == -1.0) {
       RCLCPP_WARN(this->get_logger(), "%s", e.what());
       cmd_vel_2d.twist.angular.x = 0;

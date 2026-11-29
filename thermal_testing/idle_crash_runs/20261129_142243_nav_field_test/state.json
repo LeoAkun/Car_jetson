@@ -5,10 +5,10 @@
   "duration_s": 86400,
   "interval_s": 1.0,
   "label": "nav_field_test",
-  "last_sample_at": "2026-11-29T16:13:06.133+08:00",
-  "last_elapsed_s": 6622.2,
-  "last_package_c": 52.0,
-  "last_cpu_busy_pct": 5.6,
-  "last_mem_available_kib": 29746920,
-  "samples": 5833
+  "last_sample_at": "2026-11-29T20:48:30.917+08:00",
+  "last_elapsed_s": 23147.0,
+  "last_package_c": 45.0,
+  "last_cpu_busy_pct": 5.1,
+  "last_mem_available_kib": 30411452,
+  "samples": 21747
 }

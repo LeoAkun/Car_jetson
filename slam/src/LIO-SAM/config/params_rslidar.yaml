@@ -115,10 +115,11 @@
     loopClosureMinOverlap: 0.55                   # minimum 2 m inlier ratio
     scanToMapMaxCorrectionTranslation: 0.30       # meters from prediction to optimized scan pose
     scanToMapMaxCorrectionRotation: 0.087266463   # radians (5 degrees)
-    scanToMapTimeBudgetMs: 75.0                   # steady-clock budget for scan-to-map computation
-    scanToMapMaxIterations: 12                    # hard iteration cap; non-converged results are rejected
-    scanToMapNoImprovementLimit: 2                # stop after this many consecutive residual stalls
+    scanToMapTimeBudgetMs: 120.0                  # temporary field trial: allow difficult scans more time to converge
+    scanToMapMaxIterations: 20                    # temporary field trial: keep a finite cap while testing convergence
+    scanToMapNoImprovementLimit: 5                # require five consecutive residual stalls before stopping
     scanToMapMinRelativeImprovement: 0.001        # 0.1% residual decrease resets the stall counter
+    scanToMapNoImprovementResidualThreshold: 0.1  # stall exit applies only at or above this mean residual
     scanRejectFaultMinCount: 3                    # require at least this many rejected scans before faulting
     scanPredictionGraceSec: 0.5                   # tolerate short IMU-only prediction gaps before faulting
     scanPredictionHardLimitSec: 1.0               # always fault when prediction-only mode reaches this duration
