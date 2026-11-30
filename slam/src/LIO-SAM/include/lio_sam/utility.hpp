@@ -150,7 +150,6 @@ public:
     float historyKeyframeFitnessScore;
     float loopClosureMaxCorrespondenceDistance;
     float loopClosureMinOverlap;
-    float scanToMapMaxCorrectionTranslation;
     float scanToMapMaxCorrectionRotation;
 
     // global map visualization radius
@@ -314,8 +313,6 @@ public:
         get_parameter("loopClosureMaxCorrespondenceDistance", loopClosureMaxCorrespondenceDistance);
         declare_parameter("loopClosureMinOverlap", 0.55);
         get_parameter("loopClosureMinOverlap", loopClosureMinOverlap);
-        declare_parameter("scanToMapMaxCorrectionTranslation", 0.30);
-        get_parameter("scanToMapMaxCorrectionTranslation", scanToMapMaxCorrectionTranslation);
         declare_parameter("scanToMapMaxCorrectionRotation", 0.087266463);
         get_parameter("scanToMapMaxCorrectionRotation", scanToMapMaxCorrectionRotation);
 

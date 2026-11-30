@@ -65,14 +65,14 @@ inline ScanAcceptanceDecision evaluateScanAcceptance(
     const ScanOptimizationResult & result,
     int minimum_correspondences,
     bool correction_finite,
-    bool correction_within_gate)
+    bool rotation_within_gate)
 {
     if (result.status == ScanOptimizationStatus::BOOTSTRAP)
     {
         // The first frame must initialize the graph and local map, but it is not
         // evidence that scan-to-map registration converged. Never initialize a
         // graph from a non-finite prediction.
-        const bool bootstrap_valid = correction_finite && correction_within_gate;
+        const bool bootstrap_valid = correction_finite && rotation_within_gate;
         return ScanAcceptanceDecision{
             false, bootstrap_valid, !bootstrap_valid};
     }
@@ -83,7 +83,7 @@ inline ScanAcceptanceDecision evaluateScanAcceptance(
         result.selected_features >= minimum_correspondences;
     const bool residual_finite = std::isfinite(result.mean_abs_residual);
     const bool accepted = converged && enough_correspondences &&
-        residual_finite && correction_finite && correction_within_gate;
+        residual_finite && correction_finite && rotation_within_gate;
     return ScanAcceptanceDecision{accepted, accepted, !accepted};
 }
 

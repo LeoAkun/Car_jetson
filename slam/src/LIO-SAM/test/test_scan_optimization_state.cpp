@@ -45,7 +45,7 @@ TEST(ScanOptimizationState, BootstrapRejectsANonfiniteInitialPrediction)
     EXPECT_TRUE(decision.counts_as_rejection);
 }
 
-TEST(ScanOptimizationState, AcceptsOnlyConvergedFiniteInGateResult)
+TEST(ScanOptimizationState, AcceptsOnlyConvergedFiniteRotationInGateResult)
 {
     const auto decision = lio_sam::evaluateScanAcceptance(
         result(lio_sam::ScanOptimizationStatus::CONVERGED, 50, 0.03),
@@ -105,7 +105,7 @@ TEST(ScanOptimizationState, RejectsNonfiniteResidualAndCorrection)
     EXPECT_FALSE(nonfinite_correction.commit_keyframe);
 }
 
-TEST(ScanOptimizationState, RejectsCorrectionOutsideSafetyGate)
+TEST(ScanOptimizationState, RejectsCorrectionOutsideRotationSafetyGate)
 {
     const auto decision = lio_sam::evaluateScanAcceptance(
         result(lio_sam::ScanOptimizationStatus::CONVERGED, 1000, 0.03),

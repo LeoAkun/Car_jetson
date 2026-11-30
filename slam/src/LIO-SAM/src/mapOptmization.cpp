@@ -758,13 +758,12 @@ public:
                     std::isfinite(scanCorrectionRotation) &&
                     scanCorrection.matrix().allFinite();
             }
-            const bool scanCorrectionWithinGate = scanCorrectionFinite &&
-                scanCorrectionTranslation <= scanToMapMaxCorrectionTranslation &&
+            const bool scanRotationWithinGate = scanCorrectionFinite &&
                 scanCorrectionRotation <= scanToMapMaxCorrectionRotation;
             const lio_sam::ScanAcceptanceDecision scanDecision =
                 lio_sam::evaluateScanAcceptance(
                     scanOptimizationResult, kMinimumScanCorrespondences,
-                    scanCorrectionFinite, scanCorrectionWithinGate);
+                    scanCorrectionFinite, scanRotationWithinGate);
             if (!scanDecision.accepted)
             {
                 pcl::getTranslationAndEulerAngles(
@@ -805,8 +804,7 @@ public:
                        << "; correction_translation="
                        << scanCorrectionTranslation
                        << "; correction_rotation=" << scanCorrectionRotation
-                       << "; translation_limit="
-                       << scanToMapMaxCorrectionTranslation
+                       << "; translation_limit=disabled"
                        << "; rotation_limit="
                        << scanToMapMaxCorrectionRotation;
             scanDiagnostic.reason = scanReason.str();

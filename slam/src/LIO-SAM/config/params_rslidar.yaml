@@ -113,7 +113,6 @@
     historyKeyframeFitnessScore: 0.30             # conservative ICP threshold; smaller is better
     loopClosureMaxCorrespondenceDistance: 2.0     # meters, fixed ICP correspondence gate
     loopClosureMinOverlap: 0.55                   # minimum 2 m inlier ratio
-    scanToMapMaxCorrectionTranslation: 0.30       # meters from prediction to optimized scan pose
     scanToMapMaxCorrectionRotation: 0.087266463   # radians (5 degrees)
     scanToMapTimeBudgetMs: 120.0                  # temporary field trial: allow difficult scans more time to converge
     scanToMapMaxIterations: 20                    # temporary field trial: keep a finite cap while testing convergence

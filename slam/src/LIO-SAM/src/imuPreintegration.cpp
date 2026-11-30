@@ -656,11 +656,10 @@ public:
         const double translationResidual = activeAnchor.translationResidual;
         const double yawResidual = activeAnchor.yawResidual;
 
-        // mapOptimization and TransformFusion share the same parameterized
-        // hard limits.  Keep this defensive check in the fusion path without
-        // maintaining a second, potentially inconsistent set of constants.
-        if (translationResidual > scanToMapMaxCorrectionTranslation ||
-            yawResidual > scanToMapMaxCorrectionRotation)
+        // Translation corrections are deliberately not hard-rejected here.
+        // TransformFusion preserves odom continuity while releasing them;
+        // only an excessive rotation remains a hard correction fault.
+        if (yawResidual > scanToMapMaxCorrectionRotation)
         {
             state = CorrectionState::REJECTED_LARGE;
             publishFaultOnce(
