@@ -1,0 +1,37 @@
+{
+  "status": "PASS",
+  "created_at": "2026-11-30T11:13:59.358374+00:00",
+  "scope": "offline annotated validation-set inference",
+  "input_dir": "/opt/traffic-light/shared/validation-20261130-mvp-v1/input/val",
+  "output_dir": "/opt/traffic-light/shared/validation-20261130-mvp-v1/output",
+  "image_count": 575,
+  "written_count": 575,
+  "failures": [],
+  "state_counts": {
+    "RED": 33,
+    "GREEN": 13,
+    "UNKNOWN": 529
+  },
+  "engine": "/opt/traffic-light/builds/tl-20250724-trt107-fp16-20261029/artifacts/2025_7_24_fp16.engine",
+  "engine_sha256": "0239cafccf2264fd43efc014fbf3a4aaec15930df46312d50aed6377ce78c05c",
+  "class_mapping": {
+    "0": "RED",
+    "1": "GREEN"
+  },
+  "confidence_threshold": 0.5,
+  "roi": [
+    0.0,
+    0.0,
+    1.0,
+    1.0
+  ],
+  "warmups": 5,
+  "inference_ms": {
+    "mean": 18.715788977391306,
+    "p50": 18.630907,
+    "p95": 19.912388,
+    "max": 21.100619
+  },
+  "batch_seconds": 22.407141403000423,
+  "results_csv": "/opt/traffic-light/shared/validation-20261130-mvp-v1/output/results.csv"
+}

@@ -1,0 +1,15 @@
+{
+  "version": "mvp-v1",
+  "engine_path": "/opt/traffic-light/builds/tl-20250724-trt107-fp16-20261029/artifacts/2025_7_24_fp16.engine",
+  "engine_sha256": "0239cafccf2264fd43efc014fbf3a4aaec15930df46312d50aed6377ce78c05c",
+  "class_mapping": {
+    "0": "RED",
+    "1": "GREEN"
+  },
+  "confidence_threshold": 0.5,
+  "roi": [0.0, 0.0, 1.0, 1.0],
+  "input_name": "images",
+  "output_name": "output0",
+  "input_shape": [1, 3, 640, 640],
+  "output_shape": [1, 300, 6]
+}

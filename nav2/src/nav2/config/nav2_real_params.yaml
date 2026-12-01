@@ -667,7 +667,7 @@ collision_monitor:
     EmergencyStop:
       type: polygon
       # Vehicle footprint is x +/-0.43, y +/-0.28.
-      points: [-0.63, -0.43, -0.63, 0.43, 0.73, 0.43, 0.73, -0.43]
+      points: [-0.58, -0.36, -0.58, 0.36, 0.65, 0.36, 0.65, -0.36]
       action_type: stop
       max_points: 2
       visualize: False

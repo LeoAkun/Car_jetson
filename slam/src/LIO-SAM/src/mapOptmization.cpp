@@ -1238,22 +1238,6 @@ public:
             publishRawCorrectionDiagnostic(loopDiagnostic, loopStamp);
             return;
         }
-        const double primaryTranslation =
-            primaryCorrection.block<3, 1>(0, 3).norm();
-        const double primaryRotation = Eigen::AngleAxisf(
-            primaryCorrection.block<3, 3>(0, 0)).angle();
-        if (primaryTranslation > 0.30 ||
-            primaryRotation > 5.0 * M_PI / 180.0)
-        {
-            std::ostringstream reason;
-            reason << "loop rejected: online correction exceeds hard gate; "
-                   << "translation=" << primaryTranslation
-                   << "; rotation=" << primaryRotation;
-            loopDiagnostic.reason = reason.str();
-            publishRawCorrectionDiagnostic(loopDiagnostic, loopStamp);
-            return;
-        }
-
         if (loopKeyCur < 1)
         {
             loopDiagnostic.reason =
