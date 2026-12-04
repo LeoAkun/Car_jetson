@@ -1,19 +1,68 @@
+import fcntl
+import math
+import os
+import time
+
 import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Twist
 from yunle_msgs.msg import Ecu, VehicleStatus
-from std_msgs.msg import Header, String
+from std_msgs.msg import Bool, Header, String
 from std_srvs.srv import SetBool
-import math
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 
 MPS_TO_KMH = 3.6
+ECU_PUBLISHER_LOCK_PATH = '/run/lock/car-ecu-publisher.lock'
+
+
+class EcuPublisherLockBusy(RuntimeError):
+    """Raised before ROS publisher creation when another converter owns it."""
+
+
+def acquire_ecu_publisher_lock(path=ECU_PUBLISHER_LOCK_PATH):
+    """Atomically acquire the process-lifetime /ecu publisher lock."""
+    flags = os.O_CREAT | os.O_RDWR | os.O_CLOEXEC
+    if hasattr(os, 'O_NOFOLLOW'):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o600)
+    os.set_inheritable(fd, False)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            owner = os.read(fd, 256).decode(errors='replace').strip()
+        finally:
+            os.close(fd)
+        detail = f' ({owner})' if owner else ''
+        raise EcuPublisherLockBusy(
+            f'/ecu publisher lock is already held{detail}: {path}') from exc
+    os.ftruncate(fd, 0)
+    os.write(fd, f'pid={os.getpid()}\n'.encode())
+    os.fsync(fd)
+    return fd
+
+
+def release_ecu_publisher_lock(fd):
+    """Release a held lock without deleting its stable inode."""
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
 
 
 class CmdVelToEcu(Node):
     def __init__(self):
-        super().__init__("cmdvel_to_ecu")
+        self._ecu_lock_fd = acquire_ecu_publisher_lock()
+        try:
+            super().__init__("cmdvel_to_ecu")
+        except Exception:
+            release_ecu_publisher_lock(self._ecu_lock_fd)
+            self._ecu_lock_fd = None
+            raise
 
         # Topics remain configurable so the command mux can be inserted without
         # changing the ECU message interface.
@@ -44,6 +93,7 @@ class CmdVelToEcu(Node):
         self.declare_parameter('require_localization', True)
         self.declare_parameter('localization_status_timeout_sec', 0.50)
         self.declare_parameter('localization_release_stop_samples', 3)
+        self.declare_parameter('sensors_ready_timeout_sec', 0.0)
 
         # 读取参数
         self.L = self.get_parameter('L').value
@@ -88,6 +138,12 @@ class CmdVelToEcu(Node):
         self.localization_release_stop_samples = max(
             1, int(self.get_parameter(
                 'localization_release_stop_samples').value))
+        self.sensors_ready_timeout_sec = float(
+            self.get_parameter('sensors_ready_timeout_sec').value)
+        if (not math.isfinite(self.sensors_ready_timeout_sec)
+                or self.sensors_ready_timeout_sec <= 0.0):
+            raise ValueError(
+                'sensors_ready_timeout_sec must be explicitly set and positive')
         self.last_cmd_time = None
         self.vehicle_status_received_time = None
         self.autodrive_enabled = False
@@ -103,6 +159,10 @@ class CmdVelToEcu(Node):
         self.localization_status_state = (
             'WAITING' if self.require_localization else 'DISABLED')
         self.localization_status_time = None
+        self.sensors_ready_received_time = None
+        self.sensors_ready_start_time = time.monotonic()
+        self.sensors_ready_fault_latched = False
+        self.sensors_ready_stop_latched = True
         self.create_subscription(VehicleStatus, '/vehicle_status', self.vehicle_callback, 10)
         if self.require_localization:
             localization_qos = QoSProfile(depth=1)
@@ -111,6 +171,11 @@ class CmdVelToEcu(Node):
             self.create_subscription(
                 String, '/lio_sam/map_odom_status',
                 self.localization_status_callback, localization_qos)
+        sensors_qos = QoSProfile(depth=1)
+        sensors_qos.reliability = ReliabilityPolicy.RELIABLE
+        sensors_qos.durability = DurabilityPolicy.VOLATILE
+        self.create_subscription(
+            Bool, '/sensors_ready', self.sensors_ready_callback, sensors_qos)
         self.create_service(SetBool, '~/set_docking_mode', self.set_docking_mode)
         self.cmd_sub = self.create_subscription(
             Twist, self.cmd_vel_topic, self.cmd_callback, 10)
@@ -119,6 +184,14 @@ class CmdVelToEcu(Node):
         self.get_logger().info(
             f"{self.cmd_vel_topic} → /ecu 节点已启动 "
             f"(require_localization={self.require_localization})")
+
+    def destroy_node(self):
+        try:
+            return super().destroy_node()
+        finally:
+            release_ecu_publisher_lock(
+                getattr(self, '_ecu_lock_fd', None))
+            self._ecu_lock_fd = None
 
     def cmdvel_2_ecu(self, msg: Twist) -> Ecu:
         ecu_msg = Ecu()
@@ -212,6 +285,10 @@ class CmdVelToEcu(Node):
         if not finite:
             self._publish_neutral_once()
             return
+        if getattr(self, 'sensors_ready_stop_latched', False):
+            self.last_command_stopped = True
+            self._publish_sensor_stop(now)
+            return
         if (self.require_localization
                 and getattr(self, 'localization_stop_latched', False)):
             self.last_command_stopped = True
@@ -263,6 +340,24 @@ class CmdVelToEcu(Node):
         self.localization_release_stop_count = 0
         self._publish_localization_stop(now)
 
+    def sensors_ready_callback(self, msg):
+        self.sensors_ready_received_time = time.monotonic()
+        if not msg.data:
+            self.sensors_ready_fault_latched = True
+            self.sensors_ready_stop_latched = True
+            self._publish_sensor_stop()
+            return
+        if not self.sensors_ready_fault_latched:
+            self.sensors_ready_stop_latched = False
+
+    def _publish_sensor_stop(self, now=None):
+        now = now or self.get_clock().now()
+        if not self._autodrive_feedback_fresh(now):
+            self.output_active = False
+            return
+        self.ecu_pub.publish(self.cmdvel_2_ecu(Twist()))
+        self.output_active = True
+
     def _publish_localization_stop(self, now=None):
         if not self.require_localization:
             return
@@ -300,8 +395,10 @@ class CmdVelToEcu(Node):
                  and 0 <= now - self.vehicle_time <= self.input_timeout_sec)
         command_fresh = (self.last_cmd_time is not None and
                          0 <= now - self.last_cmd_time.nanoseconds / 1e9 <= self.input_timeout_sec)
-        response.success = bool(fresh and command_fresh and self.vehicle_stopped
-                                and self.last_command_stopped)
+        response.success = bool(
+            not getattr(self, 'sensors_ready_stop_latched', False)
+            and fresh and command_fresh and self.vehicle_stopped
+            and self.last_command_stopped)
         if response.success:
             self.docking_mode = request.data
             self.ecu_pub.publish(self.cmdvel_2_ecu(Twist()))
@@ -313,6 +410,19 @@ class CmdVelToEcu(Node):
 
     def watchdog_callback(self):
         now = self.get_clock().now()
+        if hasattr(self, 'sensors_ready_timeout_sec'):
+            heartbeat_time = getattr(
+                self, 'sensors_ready_received_time', None)
+            heartbeat_age = (
+                time.monotonic() - heartbeat_time
+                if heartbeat_time is not None
+                else time.monotonic() - self.sensors_ready_start_time)
+            if heartbeat_age > self.sensors_ready_timeout_sec:
+                self.sensors_ready_fault_latched = True
+                self.sensors_ready_stop_latched = True
+            if getattr(self, 'sensors_ready_stop_latched', True):
+                self._publish_sensor_stop(now)
+                return
         if self.require_localization:
             status_time = getattr(self, 'localization_status_time', None)
             status_age = (
@@ -344,15 +454,21 @@ class CmdVelToEcu(Node):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = CmdVelToEcu()
+    node = None
     try:
+        node = CmdVelToEcu()
         rclpy.spin(node)
+    except EcuPublisherLockBusy as exc:
+        print(str(exc), flush=True)
+        return 1
     except KeyboardInterrupt:
         pass
     finally:
-        node.destroy_node()
+        if node is not None:
+            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
+    return 0
 
 
 if __name__ == "__main__":

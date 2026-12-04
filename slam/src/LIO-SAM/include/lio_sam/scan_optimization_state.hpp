@@ -37,6 +37,13 @@ struct ScanAcceptanceDecision
     bool counts_as_rejection = true;
 };
 
+struct ScanRejectionFaultDecision
+{
+    bool short_quality_fault = false;
+    bool hard_prediction_fault = false;
+    bool fault = false;
+};
+
 inline const char * scanOptimizationStatusName(ScanOptimizationStatus status)
 {
     switch (status)
@@ -85,6 +92,38 @@ inline ScanAcceptanceDecision evaluateScanAcceptance(
     const bool accepted = converged && enough_correspondences &&
         residual_finite && correction_finite && rotation_within_gate;
     return ScanAcceptanceDecision{accepted, accepted, !accepted};
+}
+
+inline bool updateScanRejectStreakTimeoutOnly(
+    bool previous_timeout_only,
+    int previous_rejection_count,
+    bool current_is_timeout)
+{
+    if (previous_rejection_count == 0)
+        return current_is_timeout;
+    return previous_timeout_only && current_is_timeout;
+}
+
+inline ScanRejectionFaultDecision evaluateScanRejectionFault(
+    bool counts_as_rejection,
+    bool streak_timeout_only,
+    int consecutive_rejections,
+    double prediction_only_duration,
+    int minimum_rejection_count,
+    double quality_grace_duration,
+    double hard_prediction_limit)
+{
+    const bool short_quality_fault =
+        counts_as_rejection && !streak_timeout_only &&
+        consecutive_rejections >= minimum_rejection_count &&
+        prediction_only_duration >= quality_grace_duration;
+    const bool hard_prediction_fault =
+        counts_as_rejection &&
+        prediction_only_duration >= hard_prediction_limit;
+    return ScanRejectionFaultDecision{
+        short_quality_fault,
+        hard_prediction_fault,
+        short_quality_fault || hard_prediction_fault};
 }
 
 class ResidualImprovementTracker

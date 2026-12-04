@@ -3,18 +3,23 @@ import launch
 import launch_ros
 from ament_index_python.packages import get_package_share_directory
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.actions import RegisterEventHandler
+from launch.actions import (
+    DeclareLaunchArgument,
+    EmitEvent,
+    RegisterEventHandler,
+)
 from launch.conditions import IfCondition
-from launch.event_handlers import OnShutdown
-from launch.actions import TimerAction
-from launch.actions import ExecuteProcess # 导入 ExecuteProcess
+from launch.event_handlers import OnProcessExit
+from launch.events import Shutdown
 from nav2_common.launch import RewrittenYaml
+from launch_ros.parameter_descriptions import ParameterValue
+
 
 def generate_launch_description():
     # 获取与拼接默认路径
-    fishbot_navigation2_dir = get_package_share_directory(
-        'nav2')
     nav2_bringup_dir = get_package_share_directory('nav2_bringup')
+    launch_real_dir = get_package_share_directory('launch_real')
+    ground_dir = get_package_share_directory('ground')
     rviz_config_dir = os.path.join(
         nav2_bringup_dir, 'rviz', 'nav2_default_view.rviz')
     
@@ -38,6 +43,18 @@ def generate_launch_description():
     use_costmap_cloud = launch.substitutions.LaunchConfiguration(
         'use_costmap_cloud')
     log_level = launch.substitutions.LaunchConfiguration('log_level')
+    sensors_ready_timeout = launch.substitutions.LaunchConfiguration(
+        'sensors_ready_timeout_sec')
+    pothole_detector_params = launch.substitutions.LaunchConfiguration(
+        'pothole_detector_params')
+    pothole_bridge_params = launch.substitutions.LaunchConfiguration(
+        'pothole_bridge_params')
+    depth_camera_serial = launch.substitutions.LaunchConfiguration(
+        'depth_camera_serial')
+    depth_profile = launch.substitutions.LaunchConfiguration(
+        'depth_module.depth_profile')
+    docking_params = launch.substitutions.LaunchConfiguration(
+        'relative_docking_params')
     configured_params = RewrittenYaml(
         source_file=nav2_param_path,
         root_key='',
@@ -84,6 +101,31 @@ def generate_launch_description():
         condition=IfCondition(use_costmap_cloud)
     )
 
+    ecu_config = os.path.join(
+        get_package_share_directory('cmdvel_2_ecu'), 'config', 'config.yaml')
+    command_mux = launch_ros.actions.Node(
+        package='charging_dock', executable='command_mux',
+        name='command_mux', parameters=[docking_params], output='screen')
+    docking_controller = launch_ros.actions.Node(
+        package='charging_dock', executable='relative_docking_controller',
+        name='relative_docking_controller', parameters=[docking_params],
+        output='screen')
+    ecu_converter = launch_ros.actions.Node(
+        package='cmdvel_2_ecu', executable='cmdvel_2_ecu',
+        name='cmdvel_to_ecu', output='screen', parameters=[
+            ecu_config,
+            {
+                'cmd_vel_topic': '/cmd_vel_selected',
+                'docking_mode': False,
+                'sensors_ready_timeout_sec': ParameterValue(
+                    sensors_ready_timeout, value_type=float),
+            },
+        ])
+    converter_required = RegisterEventHandler(OnProcessExit(
+        target_action=ecu_converter,
+        on_exit=[EmitEvent(event=Shutdown(
+            reason='required cmdvel_to_ecu process exited'))]))
+
     return launch.LaunchDescription([
         # pointcloud2d_to_laser,
 
@@ -101,7 +143,37 @@ def generate_launch_description():
             description='Publish costmap voxel cloud for diagnostics'),
         launch.actions.DeclareLaunchArgument('log_level', default_value='warn',
                                              description='Nav2 logging level'),
+        DeclareLaunchArgument('sensors_ready_timeout_sec'),
+        DeclareLaunchArgument(
+            'pothole_detector_params',
+            default_value=os.path.join(
+                ground_dir, 'config', 'pothole_detector.yaml')),
+        DeclareLaunchArgument(
+            'pothole_bridge_params',
+            default_value=os.path.join(
+                ground_dir, 'config', 'pothole_nav_bridge.yaml')),
+        DeclareLaunchArgument(
+            'depth_camera_serial', default_value="'117322074703'"),
+        DeclareLaunchArgument(
+            'depth_module.depth_profile', default_value='848x480x30'),
+        DeclareLaunchArgument(
+            'relative_docking_params', default_value=os.path.join(
+                get_package_share_directory('charging_dock'), 'config',
+                'relative_docking.yaml')),
 
+        # Start perception with navigation. Its readiness controls only the
+        # optional pothole costmap layers, never Navigation2 startup success.
+        launch.actions.IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(
+                launch_real_dir, 'launch', 'depth_perception.launch.py')),
+            launch_arguments={
+                'use_sim_time': use_sim_time,
+                'serial_no': depth_camera_serial,
+                'depth_module.depth_profile': depth_profile,
+                'params_file': pothole_detector_params,
+                'bridge_params_file': pothole_bridge_params,
+            }.items(),
+        ),
         launch.actions.IncludeLaunchDescription(
             # PythonLaunchDescriptionSource(
             #     [nav2_bringup_dir, '/launch', '/bringup_launch.py']),
@@ -114,6 +186,9 @@ def generate_launch_description():
                 'params_file': configured_params,
                 'log_level': log_level}.items(),
         ),
+        # A detector/bridge exit intentionally does not emit launch-wide
+        # Shutdown. Pothole perception is optional; a stale ready heartbeat
+        # only disables and clears its two costmap layers.
         launch_ros.actions.Node(
            package='rviz2',
            executable='rviz2',
@@ -123,6 +198,10 @@ def generate_launch_description():
            condition=IfCondition(use_rviz),
            output='screen'),
         voxel_pub,
+        command_mux,
+        docking_controller,
+        converter_required,
+        ecu_converter,
 
         
     ])

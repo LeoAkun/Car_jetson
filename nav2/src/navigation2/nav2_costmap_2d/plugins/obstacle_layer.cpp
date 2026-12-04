@@ -39,8 +39,13 @@
 #include "nav2_costmap_2d/obstacle_layer.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pluginlib/class_list_macros.hpp"
@@ -81,6 +86,9 @@ void ObstacleLayer::onInitialize()
   declareParameter("min_obstacle_height", rclcpp::ParameterValue(0.0));
   declareParameter("max_obstacle_height", rclcpp::ParameterValue(2.0));
   declareParameter("combination_method", rclcpp::ParameterValue(1));
+  declareParameter("clear_on_toggle", rclcpp::ParameterValue(false));
+  declareParameter("preserve_unknown_on_free", rclcpp::ParameterValue(false));
+  declareParameter("dirty_bounds_padding", rclcpp::ParameterValue(0.0));
   declareParameter("observation_sources", rclcpp::ParameterValue(std::string("")));
 
   auto node = node_.lock();
@@ -93,6 +101,14 @@ void ObstacleLayer::onInitialize()
   node->get_parameter(name_ + "." + "min_obstacle_height", min_obstacle_height_);
   node->get_parameter(name_ + "." + "max_obstacle_height", max_obstacle_height_);
   node->get_parameter(name_ + "." + "combination_method", combination_method_);
+  node->get_parameter(name_ + "." + "clear_on_toggle", clear_on_toggle_);
+  node->get_parameter(
+    name_ + "." + "preserve_unknown_on_free", preserve_unknown_on_free_);
+  node->get_parameter(name_ + "." + "dirty_bounds_padding", dirty_bounds_padding_);
+  if (!std::isfinite(dirty_bounds_padding_) || dirty_bounds_padding_ < 0.0) {
+    throw std::invalid_argument(
+            "dirty_bounds_padding must be finite and non-negative");
+  }
   node->get_parameter("track_unknown_space", track_unknown_space);
   node->get_parameter("transform_tolerance", transform_tolerance);
   node->get_parameter(name_ + "." + "observation_sources", topics_string);
@@ -118,6 +134,7 @@ void ObstacleLayer::onInitialize()
   ObstacleLayer::matchSize();
   current_ = true;
   was_reset_ = false;
+  enable_requested_ = enabled_;
 
   global_frame_ = layered_costmap_->getGlobalFrameID();
 
@@ -304,15 +321,49 @@ ObstacleLayer::dynamicParametersCallback(
         min_obstacle_height_ = parameter.as_double();
       } else if (param_name == name_ + "." + "max_obstacle_height") {
         max_obstacle_height_ = parameter.as_double();
+      } else if (param_name == name_ + "." + "dirty_bounds_padding") {
+        const double requested = parameter.as_double();
+        if (!std::isfinite(requested) || requested < 0.0) {
+          result.successful = false;
+          result.reason = "dirty_bounds_padding must be finite and non-negative";
+          return result;
+        }
+        dirty_bounds_padding_ = requested;
       }
     } else if (param_type == ParameterType::PARAMETER_BOOL) {
-      if (param_name == name_ + "." + "enabled" && enabled_ != parameter.as_bool()) {
-        enabled_ = parameter.as_bool();
-        if (enabled_) {
-          current_ = false;
+      if (param_name == name_ + "." + "enabled") {
+        const bool requested = parameter.as_bool();
+        if (clear_on_toggle_) {
+          if (!requested) {
+            enable_requested_ = false;
+            if (enabled_) {
+              enabled_ = false;
+              pending_clear_tiles_.insert(
+                dirty_tiles_.begin(), dirty_tiles_.end());
+              dirty_tiles_.clear();
+              clearObservationBuffers();
+              static_marking_observations_.clear();
+              static_clearing_observations_.clear();
+            }
+          } else {
+            enable_requested_ = true;
+            if (!enabled_ && pending_clear_tiles_.empty()) {
+              clearObservationBuffers();
+              enabled_ = true;
+              enable_requested_ = false;
+              current_ = false;
+            }
+          }
+        } else if (enabled_ != requested) {
+          enabled_ = requested;
+          if (enabled_) {
+            current_ = false;
+          }
         }
       } else if (param_name == name_ + "." + "footprint_clearing_enabled") {
         footprint_clearing_enabled_ = parameter.as_bool();
+      } else if (param_name == name_ + "." + "preserve_unknown_on_free") {
+        preserve_unknown_on_free_ = parameter.as_bool();
       }
     } else if (param_type == ParameterType::PARAMETER_INTEGER) {
       if (param_name == name_ + "." + "combination_method") {
@@ -332,7 +383,7 @@ ObstacleLayer::laserScanCallback(
   sensor_msgs::msg::LaserScan::ConstSharedPtr message,
   const std::shared_ptr<nav2_costmap_2d::ObservationBuffer> & buffer)
 {
-    
+
   // project the laser into a point cloud
   sensor_msgs::msg::PointCloud2 cloud;
   cloud.header = message->header;
@@ -371,7 +422,8 @@ ObstacleLayer::laserScanValidInfCallback(
   const std::shared_ptr<nav2_costmap_2d::ObservationBuffer> & buffer)
 {
   // ==【调试插桩1】
-  RCLCPP_DEBUG_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+  RCLCPP_DEBUG_THROTTLE(
+    logger_, *(node_.lock()->get_clock()), 1000,
     "--> [Debug ValidInf] 局部地图收到数据! 坐标系: %s, 点数: %zu",
     raw_message->header.frame_id.c_str(), raw_message->ranges.size());
   // ====
@@ -400,7 +452,8 @@ ObstacleLayer::laserScanValidInfCallback(
     projector_.transformLaserScanToPointCloud(message.header.frame_id, message, cloud, *tf_);
 
     // === 【调试插桩】 ===
-    RCLCPP_DEBUG_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+    RCLCPP_DEBUG_THROTTLE(
+      logger_, *(node_.lock()->get_clock()), 1000,
       "--> [Debug ValidInf] 局部地图 TF 转换成功。");
     // ===
 
@@ -448,9 +501,31 @@ ObstacleLayer::updateBounds(
     updateOrigin(robot_x - getSizeInMetersX() / 2, robot_y - getSizeInMetersY() / 2);
   }
   if (!enabled_) {
+    if (clear_on_toggle_) {
+      useExtraBounds(min_x, min_y, max_x, max_y);
+      const bool cleared_region = clearNextDirtyRegion(min_x, min_y, max_x, max_y);
+      if (pending_clear_tiles_.empty() && enable_requested_) {
+        clearObservationBuffers();
+        enabled_ = true;
+        enable_requested_ = false;
+        current_ = false;
+      }
+      if (cleared_region || enabled_) {
+        return;
+      }
+    }
     return;
   }
-  useExtraBounds(min_x, min_y, max_x, max_y);
+
+  double dirty_min_x = std::numeric_limits<double>::infinity();
+  double dirty_min_y = std::numeric_limits<double>::infinity();
+  double dirty_max_x = -std::numeric_limits<double>::infinity();
+  double dirty_max_y = -std::numeric_limits<double>::infinity();
+  double * layer_min_x = clear_on_toggle_ ? &dirty_min_x : min_x;
+  double * layer_min_y = clear_on_toggle_ ? &dirty_min_y : min_y;
+  double * layer_max_x = clear_on_toggle_ ? &dirty_max_x : max_x;
+  double * layer_max_y = clear_on_toggle_ ? &dirty_max_y : max_y;
+  useExtraBounds(layer_min_x, layer_min_y, layer_max_x, layer_max_y);
 
   bool current = true;
   std::vector<Observation> observations, clearing_observations;
@@ -469,11 +544,13 @@ ObstacleLayer::updateBounds(
   size_t dropped_by_height = 0;
   size_t dropped_by_dist = 0;
   size_t marked_points = 0;
-  
+
   // 清理点云
   // raytrace freespace
   for (unsigned int i = 0; i < clearing_observations.size(); ++i) {
-    raytraceFreespace(clearing_observations[i], min_x, min_y, max_x, max_y);
+    raytraceFreespace(
+      clearing_observations[i], layer_min_x, layer_min_y,
+      layer_max_x, layer_max_y);
   }
 
   // 标记致命障碍物
@@ -541,38 +618,55 @@ ObstacleLayer::updateBounds(
       unsigned int index = getIndex(mx, my);
       costmap_[index] = LETHAL_OBSTACLE;
       marked_points++; // 【调试插桩：成功走到最后，标记点数+1】
-      touch(px, py, min_x, min_y, max_x, max_y);
+      touch(px, py, layer_min_x, layer_min_y, layer_max_x, layer_max_y);
     }
   }
-  
+
   // 【调试插桩 4 - 打印过滤结果】 请加在这个位置（循环结束，updateFootprint之前）
   // =====================================================================
   // 【新代码：无论有没有点，都强制打印当前状态！】
-  RCLCPP_DEBUG_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+  RCLCPP_DEBUG_THROTTLE(
+    logger_, *(node_.lock()->get_clock()), 1000,
     "--> [Debug Bounds] 执行中! clearing_obs(清理包): %zu | marking_obs(标记包): %zu",
     clearing_observations.size(), observations.size());
 
   if (total_points > 0) {
-    RCLCPP_DEBUG_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+    RCLCPP_DEBUG_THROTTLE(
+      logger_, *(node_.lock()->get_clock()), 1000,
       "    |- [点数统计] 总点数: %zu | 高度丢弃: %zu | 距离丢弃: %zu | 最终标记: %zu",
       total_points, dropped_by_height, dropped_by_dist, marked_points);
   }
 
   if (total_points == 0 && !observations.empty()) {
-    RCLCPP_WARN_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+    RCLCPP_WARN_THROTTLE(
+      logger_, *(node_.lock()->get_clock()), 1000,
       "    |- [观测告警] 标记观测存在，但经观测缓冲区过滤后点数为 0；"
       "请检查观测源高度范围、量程与 TF。");
   } else if (total_points > 0 && marked_points == 0) {
-    RCLCPP_WARN_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+    RCLCPP_WARN_THROTTLE(
+      logger_, *(node_.lock()->get_clock()), 1000,
       "    |- [过滤告警] 收到 %zu 个雷达点，但没有点进入代价地图；"
       "请检查障碍层高度、量程与地图范围。", total_points);
   } else if (total_points == 0) {
-    RCLCPP_DEBUG_THROTTLE(logger_, *(node_.lock()->get_clock()), 1000,
+    RCLCPP_DEBUG_THROTTLE(
+      logger_, *(node_.lock()->get_clock()), 1000,
       "    |- [观测状态] 当前没有可用于标记的观测；不据此判定雷达断流。");
   }
   // =====================================================================
 
-  updateFootprint(robot_x, robot_y, robot_yaw, min_x, min_y, max_x, max_y);
+  updateFootprint(
+    robot_x, robot_y, robot_yaw,
+    layer_min_x, layer_min_y, layer_max_x, layer_max_y);
+  if (clear_on_toggle_ && std::isfinite(dirty_min_x) &&
+    std::isfinite(dirty_min_y) && std::isfinite(dirty_max_x) &&
+    std::isfinite(dirty_max_y))
+  {
+    recordDirtyBounds(dirty_min_x, dirty_min_y, dirty_max_x, dirty_max_y);
+    *min_x = std::min(*min_x, dirty_min_x);
+    *min_y = std::min(*min_y, dirty_min_y);
+    *max_x = std::max(*max_x, dirty_max_x);
+    *max_y = std::max(*max_y, dirty_max_y);
+  }
 }
 
 void
@@ -617,7 +711,11 @@ ObstacleLayer::updateCosts(
       updateWithOverwrite(master_grid, min_i, min_j, max_i, max_j);
       break;
     case 1:  // Maximum
-      updateWithMax(master_grid, min_i, min_j, max_i, max_j);
+      if (preserve_unknown_on_free_) {
+        updateWithMaxPreservingUnknown(master_grid, min_i, min_j, max_i, max_j);
+      } else {
+        updateWithMax(master_grid, min_i, min_j, max_i, max_j);
+      }
       break;
     default:  // Nothing
       break;
@@ -829,6 +927,122 @@ ObstacleLayer::resetBuffersLastUpdated()
   for (unsigned int i = 0; i < observation_buffers_.size(); ++i) {
     if (observation_buffers_[i]) {
       observation_buffers_[i]->resetLastUpdated();
+    }
+  }
+}
+
+void
+ObstacleLayer::clearObservationBuffers()
+{
+  for (const auto & buffer : observation_buffers_) {
+    if (buffer) {
+      buffer->clearObservations();
+    }
+  }
+}
+
+void
+ObstacleLayer::recordDirtyBounds(
+  double min_x, double min_y, double max_x, double max_y)
+{
+  min_x -= dirty_bounds_padding_;
+  min_y -= dirty_bounds_padding_;
+  max_x += dirty_bounds_padding_;
+  max_y += dirty_bounds_padding_;
+  const int64_t min_tile_x = static_cast<int64_t>(std::floor(min_x / dirty_tile_size_m_));
+  const int64_t min_tile_y = static_cast<int64_t>(std::floor(min_y / dirty_tile_size_m_));
+  const int64_t max_tile_x = static_cast<int64_t>(std::floor(max_x / dirty_tile_size_m_));
+  const int64_t max_tile_y = static_cast<int64_t>(std::floor(max_y / dirty_tile_size_m_));
+  for (int64_t tile_x = min_tile_x; tile_x <= max_tile_x; ++tile_x) {
+    for (int64_t tile_y = min_tile_y; tile_y <= max_tile_y; ++tile_y) {
+      dirty_tiles_.emplace(tile_x, tile_y);
+    }
+  }
+}
+
+bool
+ObstacleLayer::clearNextDirtyRegion(
+  double * min_x, double * min_y, double * max_x, double * max_y)
+{
+  if (pending_clear_tiles_.empty()) {
+    return false;
+  }
+
+  const auto first = *pending_clear_tiles_.begin();
+  const int64_t max_tile_x = first.first + dirty_tiles_per_update_side_ - 1;
+  const int64_t max_tile_y = first.second + dirty_tiles_per_update_side_ - 1;
+  int64_t region_min_x = first.first;
+  int64_t region_min_y = first.second;
+  int64_t region_max_x = first.first;
+  int64_t region_max_y = first.second;
+
+  for (int64_t tile_x = first.first; tile_x <= max_tile_x; ++tile_x) {
+    for (int64_t tile_y = first.second; tile_y <= max_tile_y; ++tile_y) {
+      auto tile = pending_clear_tiles_.find({tile_x, tile_y});
+      if (tile == pending_clear_tiles_.end()) {
+        continue;
+      }
+      pending_clear_tiles_.erase(tile);
+      region_min_x = std::min(region_min_x, tile_x);
+      region_min_y = std::min(region_min_y, tile_y);
+      region_max_x = std::max(region_max_x, tile_x);
+      region_max_y = std::max(region_max_y, tile_y);
+    }
+  }
+
+  const double map_min_x = getOriginX();
+  const double map_min_y = getOriginY();
+  const double map_max_x = map_min_x + getSizeInMetersX();
+  const double map_max_y = map_min_y + getSizeInMetersY();
+  const double clear_min_x = std::max(
+    map_min_x, region_min_x * dirty_tile_size_m_);
+  const double clear_min_y = std::max(
+    map_min_y, region_min_y * dirty_tile_size_m_);
+  const double clear_max_x = std::min(
+    map_max_x, (region_max_x + 1) * dirty_tile_size_m_);
+  const double clear_max_y = std::min(
+    map_max_y, (region_max_y + 1) * dirty_tile_size_m_);
+  if (clear_min_x >= clear_max_x || clear_min_y >= clear_max_y) {
+    return true;
+  }
+
+  unsigned int min_mx, min_my, max_mx, max_my;
+  if (!worldToMap(clear_min_x, clear_min_y, min_mx, min_my) ||
+    !worldToMap(
+      clear_max_x - getResolution() * 1.0e-6,
+      clear_max_y - getResolution() * 1.0e-6, max_mx, max_my))
+  {
+    return true;
+  }
+
+  resetMapToValue(
+    min_mx, min_my, max_mx + 1, max_my + 1, default_value_);
+  touch(clear_min_x, clear_min_y, min_x, min_y, max_x, max_y);
+  touch(clear_max_x, clear_max_y, min_x, min_y, max_x, max_y);
+  return true;
+}
+
+void
+ObstacleLayer::updateWithMaxPreservingUnknown(
+  nav2_costmap_2d::Costmap2D & master_grid,
+  int min_i, int min_j, int max_i, int max_j)
+{
+  unsigned char * master_array = master_grid.getCharMap();
+  unsigned int span = master_grid.getSizeInCellsX();
+  for (int j = min_j; j < max_j; ++j) {
+    unsigned int index = j * span + min_i;
+    for (int i = min_i; i < max_i; ++i, ++index) {
+      const unsigned char layer_cost = costmap_[index];
+      if (layer_cost == NO_INFORMATION) {
+        continue;
+      }
+      const unsigned char master_cost = master_array[index];
+      if (master_cost == NO_INFORMATION && layer_cost == FREE_SPACE) {
+        continue;
+      }
+      if (master_cost == NO_INFORMATION || master_cost < layer_cost) {
+        master_array[index] = layer_cost;
+      }
     }
   }
 }

@@ -132,6 +132,11 @@ public:
    */
   void resetLastUpdated();
 
+  /**
+   * @brief Drop all cached observations and reset the update timestamp.
+   */
+  void clearObservations();
+
 private:
   /**
    * @brief  Removes any stale observations from the buffer list

@@ -79,15 +79,12 @@ def make_manager():
     manager.nav2_max_startup_time = 150.0
     manager.health_failure_threshold = 3
     manager.shutdown_timeout = 0.0
-    manager.liosam_stability_ready = True
-    manager.liosam_stable_correction_count = 10
-    manager.liosam_stable_correction_count_required = 10
-    manager.liosam_stable_translation_m = 0.05
-    manager.liosam_stable_yaw_rad = 0.017453292519943295
-    manager.liosam_last_correction_epoch = 0
     manager.logger = FakeLogger()
     manager.get_logger = lambda: manager.logger
     manager.fault_pub = FakePublisher()
+    manager.sensors_ready_timeout_sec = 0.75
+    manager.pothole_ready_timeout_sec = 0.75
+    manager.sensors_ready_now = lambda: (True, '')
     return manager
 
 
@@ -853,7 +850,7 @@ def test_services_use_separate_callback_groups():
     tree = ast.parse(source)
     service_groups = {}
     group_types = {}
-    timer_group = None
+    timer_groups = []
 
     for assignment in (
             node for node in ast.walk(tree) if isinstance(node, ast.Assign)):
@@ -884,7 +881,7 @@ def test_services_use_separate_callback_groups():
             service_name = call.args[1].value
             service_groups[service_name] = ast.unparse(keyword)
         elif function.attr == 'create_timer':
-            timer_group = ast.unparse(keyword)
+            timer_groups.append(ast.unparse(keyword))
 
     assert service_groups['/process_manager/start_process'] == (
         'self.start_callback_group')
@@ -892,11 +889,16 @@ def test_services_use_separate_callback_groups():
         'self.shutdown_callback_group')
     assert service_groups['/process_manager/get_status'] == (
         'self.status_callback_group')
-    assert timer_group == 'self.health_callback_group'
+    assert set(timer_groups) == {
+        'self.health_callback_group',
+        'self.pothole_health_callback_group',
+    }
     assert group_types['start_callback_group'] == 'ReentrantCallbackGroup'
     assert group_types['shutdown_callback_group'] == 'ReentrantCallbackGroup'
     assert group_types['status_callback_group'] == 'ReentrantCallbackGroup'
     assert group_types['health_callback_group'] == (
+        'MutuallyExclusiveCallbackGroup')
+    assert group_types['pothole_health_callback_group'] == (
         'MutuallyExclusiveCallbackGroup')
     assert len(set(service_groups.values())) == 3
 

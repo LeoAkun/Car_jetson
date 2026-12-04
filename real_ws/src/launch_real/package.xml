@@ -11,6 +11,19 @@
   <exec_depend>ground</exec_depend>
   <exec_depend>charging_dock</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>yunle_msgs</exec_depend>
+  <exec_depend>chassis_driver</exec_depend>
+  <exec_depend>fdilink_ahrs</exec_depend>
+  <exec_depend>rslidar_sdk</exec_depend>
+  <exec_depend>lakibeam1</exec_depend>
+  <exec_depend>ros2_laser_scan_merger</exec_depend>
+  <exec_depend>gnss_converter</exec_depend>
+  <exec_depend>alarm_controller</exec_depend>
+  <exec_depend>lock_controller</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

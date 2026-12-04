@@ -35,6 +35,7 @@ find_package(OpenMP)
 find_package(yaml-cpp REQUIRED)
 find_package(std_msgs REQUIRED)  # ✅ 可能被srv使用
 find_package(builtin_interfaces REQUIRED)
+find_package(multi_map_navigation_msgs REQUIRED)
 
 if (OPENMP_FOUND)
     set (CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${OpenMP_C_FLAGS}")
@@ -70,6 +71,7 @@ ament_target_dependencies(pcl_localization_component
   ndt_omp_ros2
   rosidl_default_runtime  # ✅ 为了使用srv
   std_msgs
+  multi_map_navigation_msgs
 )
 
 include_directories(
@@ -129,5 +131,26 @@ install(
   DIRECTORY srv
   DESTINATION share/${PROJECT_NAME}
 )
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(
+    test_continuous_identity
+    test/test_continuous_identity.cpp
+  )
+  target_link_libraries(
+    test_continuous_identity
+    pcl_localization_component
+    ${cpp_typesupport_target}
+  )
+  ament_target_dependencies(
+    test_continuous_identity
+    rclcpp
+    rclcpp_lifecycle
+    lifecycle_msgs
+    sensor_msgs
+    multi_map_navigation_msgs
+  )
+endif()
 
 ament_package()

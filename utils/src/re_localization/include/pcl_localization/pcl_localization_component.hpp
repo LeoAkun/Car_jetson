@@ -1,5 +1,7 @@
 #include <chrono>
+#include <cstdint>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -26,6 +28,9 @@
 #include "sensor_msgs/msg/imu.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "nav_msgs/msg/path.hpp"
+#include "multi_map_navigation_msgs/msg/lio_mapping_pose.hpp"
+#include "multi_map_navigation_msgs/msg/localization_result.hpp"
+#include "multi_map_navigation_msgs/msg/static_map_constraint.hpp"
 
 #include <pclomp/ndt_omp.h>
 #include <pclomp/ndt_omp_impl.hpp>
@@ -72,6 +77,15 @@ void handleLocalizationService(
   bool prepareRegistrationTarget(const pcl::PointCloud<pcl::PointXYZI>::Ptr & map_cloud);
   bool registrationTargetReady() const;
   void resetLocalizationState();
+  void clearContinuousTrackingData();
+  void localizationResultReceived(
+    const multi_map_navigation_msgs::msg::LocalizationResult::ConstSharedPtr msg);
+  void continuousCloudReceived(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg);
+  void mappingPoseReceived(
+    const multi_map_navigation_msgs::msg::LioMappingPose::ConstSharedPtr msg);
+  void tryPairContinuousObservation(int64_t stamp_ns);
+  void trimContinuousCaches();
+  void runContinuousMatch();
   void initialPoseReceived(const geometry_msgs::msg::PoseWithCovarianceStamped::SharedPtr msg);
   void mapReceived(const sensor_msgs::msg::PointCloud2::SharedPtr msg);
   void odomReceived(const nav_msgs::msg::Odometry::ConstSharedPtr msg);
@@ -100,6 +114,16 @@ void handleLocalizationService(
     cloud_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::ConstSharedPtr
     imu_sub_;
+  rclcpp::Subscription<multi_map_navigation_msgs::msg::LocalizationResult>::ConstSharedPtr
+    localization_result_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::ConstSharedPtr
+    continuous_cloud_sub_;
+  rclcpp::Subscription<multi_map_navigation_msgs::msg::LioMappingPose>::ConstSharedPtr
+    mapping_pose_sub_;
+  rclcpp_lifecycle::LifecyclePublisher<
+    multi_map_navigation_msgs::msg::StaticMapConstraint>::SharedPtr
+    static_constraint_pub_;
+  rclcpp::TimerBase::SharedPtr continuous_timer_;
 
   boost::shared_ptr<pcl::Registration<pcl::PointXYZI, pcl::PointXYZI>> registration_;
   pcl::VoxelGrid<pcl::PointXYZI> voxel_grid_filter_;
@@ -147,6 +171,10 @@ void handleLocalizationService(
   LidarUndistortion lidar_undistortion_;
 
   std::string lidar_topic_;
+  std::string continuous_cloud_topic_;
+  std::string mapping_pose_topic_;
+  std::string static_constraint_topic_;
+  double continuous_match_period_sec_{1.0};
 
   std::string localization_session_id_;
   std::string map_id_;
@@ -159,4 +187,25 @@ void handleLocalizationService(
   builtin_interfaces::msg::Time first_cloud_stamp_;
   uint64_t cached_observation_id_{0};
   std::mutex cloud_mutex_;
+
+  struct ContinuousObservation
+  {
+    int64_t stamp_ns{0};
+    sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud;
+    multi_map_navigation_msgs::msg::LioMappingPose::ConstSharedPtr mapping_pose;
+  };
+
+  static constexpr std::size_t kContinuousCacheSize = 30;
+  bool continuous_enabled_{false};
+  std::string active_lio_instance_id_;
+  uint64_t active_lio_generation_{0};
+  int64_t minimum_continuous_stamp_ns_{0};
+  int64_t last_processed_continuous_stamp_ns_{0};
+  std::map<int64_t, sensor_msgs::msg::PointCloud2::ConstSharedPtr>
+    continuous_cloud_cache_;
+  std::map<int64_t, multi_map_navigation_msgs::msg::LioMappingPose::ConstSharedPtr>
+    mapping_pose_cache_;
+  std::shared_ptr<ContinuousObservation> latest_continuous_observation_;
+  bool has_last_map_to_lio_map_{false};
+  Eigen::Matrix4d last_map_to_lio_map_{Eigen::Matrix4d::Identity()};
 };

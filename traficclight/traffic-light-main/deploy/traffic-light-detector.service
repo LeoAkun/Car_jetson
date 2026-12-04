@@ -1,0 +1,19 @@
+[Unit]
+Description=Traffic-light detector integration service
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=jetson
+WorkingDirectory=/opt/traffic-light/current/source
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m traffic_light_stream.detector_service --config /opt/traffic-light/current/source/deploy/traffic_light.json --host 0.0.0.0 --video-port 5000 --result-port 12345
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+KillSignal=SIGTERM
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

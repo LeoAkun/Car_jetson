@@ -114,8 +114,8 @@
     loopClosureMaxCorrespondenceDistance: 2.0     # meters, fixed ICP correspondence gate
     loopClosureMinOverlap: 0.55                   # minimum 2 m inlier ratio
     scanToMapMaxCorrectionRotation: 0.087266463   # radians (5 degrees)
-    scanToMapTimeBudgetMs: 120.0                  # temporary field trial: allow difficult scans more time to converge
-    scanToMapMaxIterations: 20                    # temporary field trial: keep a finite cap while testing convergence
+    scanToMapTimeBudgetMs: 120.0                  # soft budget checked between complete LM iterations
+    scanToMapMaxIterations: 20                    # finite iteration cap when convergence is not reached
     scanToMapNoImprovementLimit: 5                # require five consecutive residual stalls before stopping
     scanToMapMinRelativeImprovement: 0.001        # 0.1% residual decrease resets the stall counter
     scanToMapNoImprovementResidualThreshold: 0.1  # stall exit applies only at or above this mean residual

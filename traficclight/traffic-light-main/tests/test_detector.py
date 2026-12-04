@@ -17,7 +17,7 @@ class Runner:
 
 class DetectorTest(unittest.TestCase):
     def test_red_green_and_unknown(self):
-        for class_id, state in ((0, "RED"), (1, "GREEN")):
+        for class_id, state in ((0, "RED"), (2, "GREEN")):
             output = np.zeros((1, 300, 6), dtype=np.float32)
             output[0, 0] = [100, 100, 200, 200, 0.9, class_id]
             result = Detector(Runner(output)).detect(np.zeros((480, 640, 3), np.uint8))
@@ -34,7 +34,7 @@ class DetectorTest(unittest.TestCase):
     def test_conflicting_red_and_green_is_unknown(self):
         output = np.zeros((1, 300, 6), dtype=np.float32)
         output[0, 0] = [100, 100, 200, 200, 0.95, 0]
-        output[0, 1] = [300, 100, 400, 200, 0.90, 1]
+        output[0, 1] = [300, 100, 400, 200, 0.90, 2]
         result = Detector(Runner(output)).detect(
             np.zeros((480, 640, 3), np.uint8)
         )
@@ -58,13 +58,17 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual(result.state, "RED")
         self.assertAlmostEqual(result.confidence, 0.95)
 
-    def test_unknown_high_confidence_class_is_unknown(self):
-        output = np.zeros((1, 300, 6), dtype=np.float32)
-        output[0, 0] = [100, 100, 200, 200, 0.9, 2]
-        result = Detector(Runner(output)).detect(
-            np.zeros((480, 640, 3), np.uint8)
-        )
-        self.assertEqual(result.state, "UNKNOWN")
+    def test_unsupported_s2tld_classes_are_unknown(self):
+        for class_id in (1, 3, 4):
+            output = np.zeros((1, 300, 6), dtype=np.float32)
+            output[0, 0] = [100, 100, 200, 200, 0.9, class_id]
+            result = Detector(Runner(output)).detect(
+                np.zeros((480, 640, 3), np.uint8)
+            )
+            self.assertEqual(
+                result.to_dict(),
+                {"state": "UNKNOWN", "confidence": 0.0, "bbox": []},
+            )
 
     def test_invalid_high_confidence_box_is_unknown(self):
         output = np.zeros((1, 300, 6), dtype=np.float32)
@@ -76,7 +80,7 @@ class DetectorTest(unittest.TestCase):
 
     def test_below_threshold_is_unknown(self):
         output = np.zeros((1, 300, 6), dtype=np.float32)
-        output[0, 0] = [100, 100, 200, 200, 0.49, 1]
+        output[0, 0] = [100, 100, 200, 200, 0.49, 2]
         result = Detector(Runner(output), DetectorConfig(0.5)).detect(
             np.zeros((480, 640, 3), np.uint8)
         )

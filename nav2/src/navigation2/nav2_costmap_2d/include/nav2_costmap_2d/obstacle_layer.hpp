@@ -39,7 +39,10 @@
 #define NAV2_COSTMAP_2D__OBSTACLE_LAYER_HPP_
 
 #include <memory>
+#include <cstdint>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "rclcpp/rclcpp.hpp"
@@ -205,6 +208,13 @@ protected:
     double * max_x,
     double * max_y);
 
+  void clearObservationBuffers();
+  void recordDirtyBounds(double min_x, double min_y, double max_x, double max_y);
+  bool clearNextDirtyRegion(double * min_x, double * min_y, double * max_x, double * max_y);
+  void updateWithMaxPreservingUnknown(
+    nav2_costmap_2d::Costmap2D & master_grid,
+    int min_i, int min_j, int max_i, int max_j);
+
   /**
    * @brief Process update costmap with raytracing the window bounds
    */
@@ -253,6 +263,15 @@ protected:
   bool rolling_window_;
   bool was_reset_;
   int combination_method_;
+  bool clear_on_toggle_{false};
+  bool preserve_unknown_on_free_{false};
+  double dirty_bounds_padding_{0.0};
+  bool enable_requested_{false};
+  using DirtyTile = std::pair<int64_t, int64_t>;
+  std::set<DirtyTile> dirty_tiles_;
+  std::set<DirtyTile> pending_clear_tiles_;
+  static constexpr double dirty_tile_size_m_ = 1.0;
+  static constexpr int dirty_tiles_per_update_side_ = 4;
 };
 
 }  // namespace nav2_costmap_2d

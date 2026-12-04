@@ -3,10 +3,26 @@
 import argparse
 import socket
 import time
+from pathlib import Path
 
 import cv2
+import yaml
 
 from .video_protocol import encode_frame
+
+
+DEFAULT_SETTINGS = {
+    "device": "/dev/front_traffic_camera",
+    "host": "192.168.1.150",
+    "port": 5000,
+    "quality": 85,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+    "connect_timeout": 5.0,
+    "retry_interval": 2.0,
+    "max_frames": 0,
+}
 
 
 def positive_int(value: str) -> int:
@@ -42,6 +58,64 @@ def jpeg_quality(value: str) -> int:
     if not 1 <= parsed <= 100:
         raise argparse.ArgumentTypeError("must be in the range 1..100")
     return parsed
+
+
+def load_camera_sender_config(path: Path) -> dict:
+    """Load the navigation-side ``traffic_light`` YAML section."""
+
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise ValueError(f"cannot load camera sender config {path}: {error}") from error
+
+    if not isinstance(document, dict):
+        raise ValueError("camera sender config must be a YAML mapping")
+    section = document.get("traffic_light")
+    if not isinstance(section, dict):
+        raise ValueError("camera sender config requires a traffic_light mapping")
+
+    key_map = {
+        "camera_device": "device",
+        "detector_host": "host",
+        "video_port": "port",
+        "jpeg_quality": "quality",
+        "width": "width",
+        "height": "height",
+        "fps": "fps",
+        "connect_timeout_sec": "connect_timeout",
+        "retry_interval_sec": "retry_interval",
+    }
+    validators = {
+        "port": port_number,
+        "quality": jpeg_quality,
+        "width": positive_int,
+        "height": positive_int,
+        "fps": positive_float,
+        "connect_timeout": positive_float,
+        "retry_interval": positive_float,
+    }
+    settings = {}
+    for yaml_key, setting_key in key_map.items():
+        if yaml_key not in section:
+            continue
+        value = section[yaml_key]
+        if setting_key in validators:
+            try:
+                value = validators[setting_key](str(value))
+            except (TypeError, ValueError, argparse.ArgumentTypeError) as error:
+                raise ValueError(f"invalid traffic_light.{yaml_key}: {error}") from error
+        elif not isinstance(value, str) or not value.strip():
+            raise ValueError(f"traffic_light.{yaml_key} must be a non-empty string")
+        settings[setting_key] = value
+
+    # result_port belongs to the bridge but is kept in the shared startup config.
+    if "result_port" in section:
+        try:
+            port_number(str(section["result_port"]))
+        except (TypeError, ValueError, argparse.ArgumentTypeError) as error:
+            raise ValueError(f"invalid traffic_light.result_port: {error}") from error
+
+    return settings
 
 
 def fourcc_text(value: float) -> str:
@@ -162,33 +236,49 @@ def run(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", default="/dev/front_traffic_camera")
-    parser.add_argument("--host", default="192.168.1.150")
-    parser.add_argument("--port", type=port_number, default=5000)
-    parser.add_argument("--quality", type=jpeg_quality, default=85)
-    parser.add_argument("--width", type=positive_int, default=1920)
-    parser.add_argument("--height", type=positive_int, default=1080)
-    parser.add_argument("--fps", type=positive_float, default=30.0)
-    parser.add_argument("--connect-timeout", type=positive_float, default=5.0)
-    parser.add_argument("--retry-interval", type=positive_float, default=2.0)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="YAML file containing the navigation-side traffic_light mapping",
+    )
+    parser.add_argument("--device")
+    parser.add_argument("--host")
+    parser.add_argument("--port", type=port_number)
+    parser.add_argument("--quality", type=jpeg_quality)
+    parser.add_argument("--width", type=positive_int)
+    parser.add_argument("--height", type=positive_int)
+    parser.add_argument("--fps", type=positive_float)
+    parser.add_argument("--connect-timeout", type=positive_float)
+    parser.add_argument("--retry-interval", type=positive_float)
     parser.add_argument(
         "--max-frames",
         type=non_negative_int,
-        default=0,
         help="stop after this many frames; 0 streams until interrupted",
     )
     args = parser.parse_args()
+
+    settings = dict(DEFAULT_SETTINGS)
+    if args.config is not None:
+        try:
+            settings.update(load_camera_sender_config(args.config))
+        except ValueError as error:
+            parser.error(str(error))
+    for name in DEFAULT_SETTINGS:
+        value = getattr(args, name)
+        if value is not None:
+            settings[name] = value
+
     run(
-        args.device,
-        args.host,
-        args.port,
-        args.quality,
-        args.width,
-        args.height,
-        args.fps,
-        args.connect_timeout,
-        args.retry_interval,
-        args.max_frames,
+        settings["device"],
+        settings["host"],
+        settings["port"],
+        settings["quality"],
+        settings["width"],
+        settings["height"],
+        settings["fps"],
+        settings["connect_timeout"],
+        settings["retry_interval"],
+        settings["max_frames"],
     )
 
 

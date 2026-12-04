@@ -1,0 +1,14 @@
+{
+  "engine_path": "/opt/traffic-light/model/traffic_light-s2tld-nms-fp16-20261203.engine",
+  "engine_sha256": "0cab015db086203755cead103dee2250c4b3ed1ca3c7f9c22f8ec7a03f48fe0c",
+  "class_mapping": {
+    "0": "RED",
+    "2": "GREEN"
+  },
+  "confidence_threshold": 0.5,
+  "roi": [0.0, 0.0, 1.0, 1.0],
+  "input_name": "images",
+  "output_name": "output0",
+  "input_shape": [1, 3, 640, 640],
+  "output_shape": [1, 300, 6]
+}

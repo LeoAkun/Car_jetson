@@ -387,7 +387,7 @@ local_costmap:
       height: 15 # 地图高度 (m) - 增加到15m
 
       # 局部控制器必须同时看到静态地图和实时雷达障碍。
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "pothole_layer", "inflation_layer"]
 
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
@@ -408,6 +408,42 @@ local_costmap:
           inf_is_valid: true  # 让 inf 的激光束也发射清除射线，防止噪点无法被清除
           # TF 容差设置 - 关键！
           tf_tolerance: 0.5  # 与 transform_tolerance 保持一致
+      # 独立子图层隔离坑洞 clearing；射线会从base_link原点清到端点，而非只清端点单格。
+      # 坑洞层清理只影响本层；free不覆盖全局unknown，避免改变未知空间语义。
+      pothole_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: False
+        clear_on_toggle: True
+        preserve_unknown_on_free: True
+        footprint_clearing_enabled: False
+        dirty_bounds_padding: 0.85
+        combination_method: 1
+        min_obstacle_height: 0.0
+        max_obstacle_height: 0.5
+        observation_sources: pothole_marking pothole_clearing
+        pothole_marking:
+          topic: /pothole_nav/marking
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          # 0仅保留最新观测；每个costmap周期都会重放，不是一次性消费或按时过期。
+          observation_persistence: 0.0
+          expected_update_rate: 0.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 0.5
+          obstacle_min_range: 0.0
+          obstacle_max_range: 2.0
+        pothole_clearing:
+          topic: /pothole_nav/clearing
+          data_type: "PointCloud2"
+          marking: False
+          clearing: True
+          observation_persistence: 0.0
+          expected_update_rate: 0.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 0.5
+          raytrace_min_range: 0.0
+          raytrace_max_range: 2.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.5  # 降低指数衰减速度，让动态障碍较早影响局部轨迹
@@ -463,7 +499,7 @@ global_costmap:
       track_unknown_space: true # 是否跟踪未知空间
 
       # 插件配置
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "pothole_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True
@@ -485,6 +521,42 @@ global_costmap:
           inf_is_valid: false
           # TF 容差设置 - 关键！
           tf_tolerance: 0.5  # 与 transform_tolerance 保持一致
+      # 独立子图层隔离坑洞 clearing；射线会从base_link原点清到端点，而非只清端点单格。
+      # 坑洞层清理只影响本层；free不覆盖全局unknown，避免改变未知空间语义。
+      pothole_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: False
+        clear_on_toggle: True
+        preserve_unknown_on_free: True
+        footprint_clearing_enabled: False
+        dirty_bounds_padding: 0.75
+        combination_method: 1
+        min_obstacle_height: 0.0
+        max_obstacle_height: 0.5
+        observation_sources: pothole_marking pothole_clearing
+        pothole_marking:
+          topic: /pothole_nav/marking
+          data_type: "PointCloud2"
+          marking: True
+          clearing: False
+          # 0仅保留最新观测；每个costmap周期都会重放，不是一次性消费或按时过期。
+          observation_persistence: 0.0
+          expected_update_rate: 0.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 0.5
+          obstacle_min_range: 0.0
+          obstacle_max_range: 2.0
+        pothole_clearing:
+          topic: /pothole_nav/clearing
+          data_type: "PointCloud2"
+          marking: False
+          clearing: True
+          observation_persistence: 0.0
+          expected_update_rate: 0.0
+          min_obstacle_height: 0.0
+          max_obstacle_height: 0.5
+          raytrace_min_range: 0.0
+          raytrace_max_range: 2.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True # 订阅持久化的地图话题
@@ -666,8 +738,10 @@ collision_monitor:
     polygons: ["EmergencyStop", "FootprintApproach"]
     EmergencyStop:
       type: polygon
-      # Vehicle footprint is x +/-0.43, y +/-0.28.
-      points: [-0.58, -0.36, -0.58, 0.36, 0.65, 0.36, 0.65, -0.36]
+      # Body-intrusion stop zone: vehicle footprint x +/-0.43, y +/-0.28
+      # plus the same 0.02 m padding used by both costmaps. Directional
+      # collision prevention remains the responsibility of FootprintApproach.
+      points: [-0.45, -0.30, -0.45, 0.30, 0.45, 0.30, 0.45, -0.30]
       action_type: stop
       max_points: 2
       visualize: False

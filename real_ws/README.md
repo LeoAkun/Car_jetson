@@ -64,7 +64,8 @@ real_ws/
 │   │   └── camera/               # 相机驱动
 │   └── launch_real/              # 启动文件包
 │       └── launch/
-│           └── run.launch.py     # 一键启动所有传感器
+│           ├── sensors.launch.py          # systemd使用的基础传感器入口
+│           └── depth_perception.launch.py # D435i、坑洞检测与Nav2桥接组合入口
 ├── build/                        # 编译输出目录
 ├── install/                      # 安装目录
 ├── log/                          # 日志目录
@@ -88,28 +89,59 @@ echo "source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash" >> ~/.b
 source ~/.bashrc
 ```
 
-## 2. 一键启动传感器
+## 2. 生产环境启动传感器
 
-使用主启动文件启动所有传感器和驱动节点：
+生产环境只允许 `car-sensors.service` 管理基础传感器。旧的
+`run.launch.py` 会直接报错，配置网页也只显示状态，不再拉起单个驱动。
+
+首次部署systemd单元：
 
 ```bash
-ros2 launch launch_real run.launch.py
+systemctl status car-sensor-bridge-ensure.service
+sudo install -m 0644 \
+  src/launch_real/systemd/car-sensors.service \
+  src/launch_real/systemd/car-depth-perception.service \
+  /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable car-sensors.service
+sudo systemctl start car-sensors.service
 ```
 
-此命令会按顺序启动以下节点：
+`car-sensor-bridge-ensure.service` 是机器上已部署的网络前置服务，当前由
+`/usr/local/sbin/ensure-car-sensor-bridge` 维护实测路由。本项目只依赖它，不覆盖或复制
+同名systemd单元。如该前置服务不存在或失败，应先恢复车载网络配置，再启动
+`car-sensors.service`。
+
+基础服务按固定时序错峰启动：底盘、IMU、前后二维雷达、扫描融合、RoboSense、
+GNSS、报警器、门锁和健康监视器。它不启动D435i、坑洞检测、LIO-SAM、Nav2、
+`command_mux`或`cmdvel_to_ecu`。
+
+常用命令：
+
+```bash
+systemctl status car-sensors
+journalctl -u car-sensors -f
+sudo systemctl restart car-sensors
+```
+
+第一阶段不自动恢复单个驱动；基础传感器故障后人工重启整个服务。健康监视器
+以5 Hz发布可靠、volatile、keep-last(1)的 `/sensors_ready`，并在
+`/diagnostics`给出具体原因。
+
+基础服务启动：
+
 - IMU 驱动
-- Livox Mid360 激光雷达
-- 点云转换节点
 - 速腾 32 线激光雷达
 - 底盘驱动
-- cmd_vel 转 ECU 节点
 - GPS 驱动
 - 两个单线激光雷达
 - 激光雷达融合节点
+- 报警器、门锁控制器和传感器健康监视器
 
 ## 3. 单独启动各驱动
 
 如果需要单独测试某个传感器，可以使用对应的 launch 文件：
+只允许在停止 `car-sensors.service`后的隔离调试环境中这样做，不得与生产服务并行启动同一驱动。
 
 ### Livox Mid360 激光雷达
 ```bash
@@ -127,13 +159,12 @@ ros2 launch livox_ros_driver2 msg_MID360_launch.py
 sudo apt install ros-humble-realsense2-camera ros-humble-realsense2-description
 ```
 
-本机在无法使用 sudo 的情况下，将同版本驱动安装到了
-`/home/akun/.local/realsense_ros`。独立测试命令为：
+当前正式环境从 `/opt/ros/humble` 解析 `realsense2_camera`。可用
+`ros2 pkg prefix realsense2_camera` 确认实际来源。独立测试命令为：
 
 ```bash
 source /opt/ros/humble/setup.bash
 source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash
-source /home/akun/.local/realsense_ros/setup.bash
 ros2 launch launch_real realsense.launch.py
 ```
 
@@ -144,24 +175,51 @@ ros2 launch launch_real realsense.launch.py
 /camera/front_depth_camera/depth/camera_info
 ```
 
-### 可选坑道检测
+### 导航坑洞检测
 
-坑道检测默认关闭，不会改变现有底盘、传感器或 Nav2 行为。当前阶段只发布
-检测结果和 RViz 标记，尚未把结果写入导航代价地图。
+正式 Navigation2 任务会在同一受管进程组内启动 D435i、坑洞检测器和
+`pothole_nav_bridge`；导航关闭时一起停止。Nav2 局部和全局代价地图已配置坑洞层，
+bridge将检测结果送入 `/pothole_nav/marking` 和 `/pothole_nav/clearing`。
+相机/检测链必须就绪后导航启动才会报告成功；运行中ready失效时，正式
+`cmdvel_to_ecu` 输出门禁会禁止非零运动命令，并由现有导航故障流程清理任务。
 
-需要测试时，在现有传感器服务运行的情况下单独启动：
+不要在Navigation2运行时单独启动 `car-depth-perception.service` 或另一个
+`depth_perception.launch.py` 实例，否则会与导航任务争用同一D435i。独立启动仅用于
+车辆静止、Nav2已停止的感知调试。
+
+唯一正式源码位于本仓库的 `real_ws/src/perception/ground`。不要加载
+`/home/akun/workspace/sensor/real_ws/install` 中曾经存在的同名旧包。构建后应先
+运行版本核对：
 
 ```bash
+cd /home/akun/workspace/Car_jetson/real_ws
 source /opt/ros/humble/setup.bash
-source /home/akun/workspace/sensor/real_ws/install/setup.bash
-ros2 launch launch_real pothole_detection.launch.py
+colcon build --packages-select ground launch_real --symlink-install
+source install/setup.bash
+python3 scripts/verify_pothole_runtime.py
 ```
 
-按 `Ctrl-C` 即可关闭。也可以在手动启动完整传感器 launch 时打开开关：
+11月17日人工试件结果使用了临时 `ground_reference_z=-0.71 m`，只能证明该试件、
+该位置和该参数下的静态识别能力，不能作为正式默认配置、严格5 cm或导航安全
+验收结论。报告和参数快照保存在
+`src/perception/ground/docs/VALIDATION_BASELINE_2026-11-17.md` 与
+`src/perception/ground/test/evidence/2026-11-17/`。
+
+需要独立调试时，先确保Navigation2已停止，再在基础传感器服务运行的情况下启动：
 
 ```bash
-ros2 launch launch_real run.launch.py enable_pothole_detection:=true
+sudo systemctl start car-depth-perception
+systemctl status car-depth-perception
 ```
+
+关闭时只停止D435i与坑洞检测，不改变基础传感器PID：
+
+```bash
+sudo systemctl stop car-depth-perception
+```
+
+也可在终端运行 `ros2 launch launch_real depth_perception.launch.py`；该方式与
+`car-depth-perception.service`互斥，并且不得与Navigation2任务同时运行。
 
 默认的相机外参为：
 
@@ -260,12 +318,12 @@ rviz2
    - Livox Mid360 默认 IP 为 `192.168.1.1`，需配置主机在同一网段
 
 3. **启动顺序**
-   - 主 launch 文件已内置定时启动机制，避免资源竞争
-   - 如需自定义启动顺序，修改 `run.launch.py` 中的 `TimerAction` 周期
+   - `sensors.launch.py`使用固定错峰，不做健康等待或子节点自动重启
+   - systemd只管理顶层服务；健康监视器只报告，不杀死或重启驱动
 
-4. **禁用的节点**
-   - 警报灯控制器（`alarm_controller`）默认注释，如需使用请取消注释
-   - 门锁控制器（`lock_controller`）默认注释，如需使用请取消注释
+4. **导航控制链**
+   - `cmdvel_to_ecu`属于Navigation2进程组，不属于基础传感器服务
+   - Nav2与对接共享`command_mux`和唯一转换节点；`/ecu`发布边界有原子进程锁
 
 5. **性能优化**
    - 在 Jetson 等嵌入式平台运行时，建议调整传感器发布频率以降低 CPU 负载
@@ -287,9 +345,15 @@ rviz2
 - [Livox SDK2 文档](https://github.com/Livox-SDK/Livox-SDK2)
 - [速腾雷达驱动](https://github.com/RoboSense-LiDAR/rslidar_sdk)
 
-# 九、开机自启传感器
-```raw
-sudo systemctl kill robot-service.service
-sudo systemctl stop robot-service.service
-# 插拔Imu重启launch_real
+# 九、开机自启与服务管理
+
+`car-sensors.service` 是基础传感器的唯一生命周期所有者。部署并验证单元后，
+使用以下命令设置开机启动：
+
+```bash
+sudo systemctl enable car-sensors.service
+sudo systemctl start car-sensors.service
+systemctl status car-sensors.service
 ```
+
+`car-depth-perception.service` 保持按需启动，不默认跟随基础传感器开机启动。

@@ -14,7 +14,7 @@ class DetectorConfigTest(unittest.TestCase):
                 {
                     "engine_path": str(engine),
                     "engine_sha256": sha256_file(engine),
-                    "class_mapping": {"0": "RED", "1": "GREEN"},
+                    "class_mapping": {"0": "RED", "2": "GREEN"},
                     "confidence_threshold": 0.5,
                     "roi": [0, 0, 1, 1],
                     "input_name": "images",
@@ -34,7 +34,7 @@ class DetectorConfigTest(unittest.TestCase):
             engine.write_bytes(b"test engine")
             config = load_config(self.make_config(directory, engine))
             verify_engine(config)
-            self.assertEqual(config.class_mapping, {0: "RED", 1: "GREEN"})
+            self.assertEqual(config.class_mapping, {0: "RED", 2: "GREEN"})
 
     def test_reject_reversed_mapping(self):
         with tempfile.TemporaryDirectory() as name:
@@ -43,7 +43,7 @@ class DetectorConfigTest(unittest.TestCase):
             engine.write_bytes(b"test engine")
             path = self.make_config(directory, engine)
             payload = json.loads(path.read_text(encoding="utf-8"))
-            payload["class_mapping"] = {"0": "GREEN", "1": "RED"}
+            payload["class_mapping"] = {"0": "GREEN", "2": "RED"}
             path.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_config(path)

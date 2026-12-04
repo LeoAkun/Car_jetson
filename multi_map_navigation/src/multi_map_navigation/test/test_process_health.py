@@ -84,14 +84,16 @@ def manager():
     instance.liosam_ever_ready = False
     instance.liosam_not_ready_since = None
     instance.liosam_recovery_grace_sec = 5.0
-    instance.liosam_stability_ready = True
-    instance.liosam_stable_correction_count = 10
-    instance.liosam_stable_correction_count_required = 10
-    instance.liosam_stable_translation_m = 0.05
-    instance.liosam_stable_yaw_rad = 0.017453292519943295
-    instance.liosam_last_correction_epoch = 0
     instance.fault_pub = FakePublisher()
     instance.get_logger = lambda: FakeLogger()
+    instance.sensors_ready_timeout_sec = 0.75
+    instance.sensors_ready_now = lambda: (True, '')
+    instance.pothole_ready_timeout_sec = 0.75
+    instance.pothole_ready_value = False
+    instance.pothole_ready_received_monotonic = None
+    instance.pothole_layer_desired = False
+    instance.pothole_layer_applied = {}
+    instance.pothole_layer_inflight = {}
     return instance
 
 
@@ -159,7 +161,7 @@ def test_liosam_external_guard_recognizes_frontend_processes():
         'liosam', container_command)
 
 
-def test_nav2_waits_for_liosam_scan_stability(manager):
+def test_nav2_does_not_wait_for_liosam_scan_stability(manager):
     manager.processes = {
         'navigation2': SimpleNamespace(poll=lambda: None, returncode=None),
         'liosam': SimpleNamespace(poll=lambda: None, returncode=None),
@@ -171,12 +173,10 @@ def test_nav2_waits_for_liosam_scan_stability(manager):
     manager.process_dependencies = {}
     manager._running_process_commands = lambda _process: []
     manager.liosam_ready = True
-    manager.liosam_stability_ready = False
-
     healthy, reason, immediate = manager.probe_process_health('navigation2')
 
-    assert not healthy
-    assert reason == 'waiting for LIO-SAM stable scan corrections'
+    assert healthy
+    assert reason == ''
     assert not immediate
 
 
@@ -199,74 +199,11 @@ def test_liosam_requires_preintegration_readiness(manager):
     assert reason == 'IMU preintegration is not ready'
     assert not immediate
 
-    manager.liosam_stability_ready = False
-    manager.liosam_stable_correction_count = 9
-    manager.liosam_ready = True
-    healthy, reason, immediate = manager.probe_process_health('liosam')
-    assert not healthy
-    assert reason == 'waiting for LIO-SAM stable scan corrections (9/10)'
-    assert not immediate
-
-    manager.liosam_stability_ready = True
     manager.liosam_ready = True
     healthy, reason, immediate = manager.probe_process_health('liosam')
     assert healthy
     assert reason == ''
     assert not immediate
-
-
-def test_liosam_stability_requires_ten_consecutive_small_scan_corrections(
-        manager):
-    manager.processes = {'liosam': object()}
-    manager.process_states = {'liosam': 'STARTING'}
-    manager.process_instance_ids = {'liosam': 'lio-current'}
-    manager.process_generations = {'liosam': 12}
-    manager.liosam_stability_ready = False
-    manager.liosam_stable_correction_count = 0
-    manager.liosam_last_correction_epoch = 0
-
-    def correction(epoch, translation=0.01, accepted=True, degenerate=False):
-        message = LioCorrectionEvent()
-        message.instance_id = 'lio-current'
-        message.generation = 12
-        message.correction_epoch = epoch
-        message.source = message.SOURCE_SCAN_TO_MAP
-        message.translation_residual = translation
-        message.yaw_residual = 0.0
-        message.accepted = accepted
-        message.degenerate = degenerate
-        return message
-
-    for epoch in range(1, 10):
-        manager.liosam_correction_callback(correction(epoch))
-    assert manager.liosam_stable_correction_count == 9
-    assert not manager.liosam_stability_ready
-
-    manager.liosam_correction_callback(correction(10))
-    assert manager.liosam_stable_correction_count == 10
-    assert manager.liosam_stability_ready
-
-
-def test_unreliable_scan_correction_resets_startup_stability_count(manager):
-    manager.processes = {'liosam': object()}
-    manager.process_states = {'liosam': 'STARTING'}
-    manager.process_instance_ids = {'liosam': 'lio-current'}
-    manager.process_generations = {'liosam': 12}
-    manager.liosam_stability_ready = False
-    manager.liosam_stable_correction_count = 4
-    manager.liosam_last_correction_epoch = 4
-
-    message = LioCorrectionEvent()
-    message.instance_id = 'lio-current'
-    message.generation = 12
-    message.correction_epoch = 5
-    message.source = message.SOURCE_SCAN_TO_MAP
-    message.translation_residual = 0.08
-    message.accepted = True
-    manager.liosam_correction_callback(message)
-
-    assert manager.liosam_stable_correction_count == 0
-    assert not manager.liosam_stability_ready
 
 
 def test_liosam_recovery_grace_does_not_accumulate_health_failures(
@@ -808,12 +745,14 @@ def test_launch_navigation2_passes_gui_environment_to_child(
         'stdbuf', '-o0', '-e0',
         'ros2', 'launch', 'nav2', 'run.real_launch.py',
         'map:=/maps/3b2mus/3b2mus_clean.yaml',
+        'log_level:=info',
+        'sensors_ready_timeout_sec:=0.75',
     ]
     assert popen_calls[0][1]['env'] is launch_env
     manager.nav2_log_file.close()
 
 
-def test_confirmed_failure_closes_failed_process_group(manager):
+def test_confirmed_failure_reports_without_process_manager_cleanup(manager):
     manager.processes = {'navigation2': object()}
     manager.health_failure_threshold = 1
     manager.probe_process_health = lambda name: (
@@ -825,9 +764,174 @@ def test_confirmed_failure_closes_failed_process_group(manager):
 
     manager.health_check_callback()
 
-    assert shutdown_calls == [('navigation2', True)]
+    assert shutdown_calls == []
+    assert manager.process_states['navigation2'] == 'FAILED'
     assert manager.fault_pub.messages == [
         'navigation2: component container missing']
+
+
+def test_sensors_ready_now_requires_true_and_fresh_heartbeat(
+        manager, monkeypatch):
+    manager.sensors_ready_now = ProcessManagerNode.sensors_ready_now.__get__(
+        manager, ProcessManagerNode)
+    manager.sensors_ready_timeout_sec = 0.75
+    manager.sensors_ready_value = True
+    manager.sensors_ready_received_monotonic = 10.0
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: 10.5)
+
+    assert manager.sensors_ready_now() == (True, '')
+
+    manager.sensors_ready_value = False
+    ready, reason = manager.sensors_ready_now()
+    assert not ready
+    assert '不可用' in reason
+
+    manager.sensors_ready_value = True
+    manager.sensors_ready_received_monotonic = 9.0
+    ready, reason = manager.sensors_ready_now()
+    assert not ready
+    assert '超时' in reason
+
+
+def test_pothole_ready_cache_is_cleared_for_each_navigation_generation(manager):
+    manager.pothole_ready_value = True
+    manager.pothole_ready_received_monotonic = 10.0
+    manager.pothole_layer_desired = True
+    manager.pothole_layer_applied = {'/local_costmap/local_costmap': True}
+    manager.pothole_layer_inflight = {'/local_costmap/local_costmap': True}
+
+    generation = manager._begin_start_admission('navigation2')
+
+    assert generation is not None
+    assert not manager.pothole_ready_value
+    assert manager.pothole_ready_received_monotonic is None
+    assert not manager.pothole_layer_desired
+    assert manager.pothole_layer_applied['/local_costmap/local_costmap'] is None
+    assert manager.pothole_layer_inflight['/local_costmap/local_costmap'] is None
+
+
+def test_nav2_start_does_not_wait_for_pothole_ready(manager):
+    manager.nav2_max_startup_time = 5.0
+    manager.processes = {'navigation2': object()}
+    manager.process_generations = {'navigation2': 18}
+    manager.process_cancel_events = {'navigation2': threading.Event()}
+    manager.process_states = {'navigation2': 'STARTING'}
+    manager.process_started_at = {'navigation2': time.monotonic()}
+    manager.process_maps = {'navigation2': 'map'}
+    manager.pothole_ready_value = False
+    manager.pothole_ready_received_monotonic = None
+    manager.probe_process_health = lambda _name: (True, '', False)
+
+    assert manager.wait_for_process_healthy('navigation2', 18)
+    assert manager.process_states['navigation2'] == 'HEALTHY'
+
+
+def test_pothole_ready_changes_only_optional_layer_state(manager, monkeypatch):
+    manager.process_generations = {'navigation2': 31}
+    manager.process_states = {'navigation2': 'HEALTHY'}
+    manager.pothole_layer_health_check_callback = (
+        ProcessManagerNode.pothole_layer_health_check_callback.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers = lambda: None
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: 10.0)
+
+    manager.pothole_ready_callback(type('BoolMessage', (), {'data': True})())
+    assert manager.pothole_layer_desired
+    manager.pothole_ready_callback(type('BoolMessage', (), {'data': False})())
+    assert not manager.pothole_layer_desired
+    assert manager.process_states['navigation2'] == 'HEALTHY'
+    assert manager.fault_pub.messages == []
+
+
+def test_stale_pothole_ready_disables_optional_layer_only(manager, monkeypatch):
+    manager.process_generations = {'navigation2': 32}
+    manager.process_states = {'navigation2': 'HEALTHY'}
+    manager.pothole_ready_value = True
+    manager.pothole_ready_received_monotonic = 10.0
+    manager.pothole_layer_desired = True
+    manager.pothole_layer_health_check_callback = (
+        ProcessManagerNode.pothole_layer_health_check_callback.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers = lambda: None
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: 11.0)
+
+    manager.pothole_layer_health_check_callback()
+
+    assert not manager.pothole_layer_desired
+    assert manager.process_states['navigation2'] == 'HEALTHY'
+    assert manager.fault_pub.messages == []
+
+
+def test_optional_pothole_state_is_sent_to_both_costmaps(manager):
+    class ImmediateFuture:
+        def __init__(self, response):
+            self._response = response
+
+        def add_done_callback(self, callback):
+            callback(self)
+
+        def result(self):
+            return self._response
+
+    class ParameterClient:
+        def __init__(self):
+            self.values = []
+
+        def service_is_ready(self):
+            return True
+
+        def call_async(self, request):
+            parameter = request.parameters[0]
+            self.values.append((parameter.name, parameter.value.bool_value))
+            return ImmediateFuture(SimpleNamespace(results=[
+                SimpleNamespace(successful=True, reason='')]))
+
+    clients = {
+        '/local_costmap/local_costmap': ParameterClient(),
+        '/global_costmap/global_costmap': ParameterClient(),
+    }
+    manager.pothole_costmap_clients = clients
+    manager.pothole_layer_applied = {name: None for name in clients}
+    manager.pothole_layer_inflight = {name: None for name in clients}
+    manager.pothole_layer_desired = True
+    manager._pothole_layer_parameter_done = (
+        ProcessManagerNode._pothole_layer_parameter_done.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers = (
+        ProcessManagerNode._sync_pothole_costmap_layers.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers()
+
+    assert all(client.values == [('pothole_layer.enabled', True)]
+               for client in clients.values())
+    assert all(manager.pothole_layer_applied[name] is True for name in clients)
+
+    manager.pothole_layer_desired = False
+    manager._sync_pothole_costmap_layers()
+    assert all(client.values[-1] == ('pothole_layer.enabled', False)
+               for client in clients.values())
+
+
+def test_runtime_sensor_fault_is_reported_once_per_nav2_generation(manager):
+    process = object()
+    manager.processes = {'navigation2': process}
+    manager.process_generations = {'navigation2': 31}
+    manager.process_states = {'navigation2': 'HEALTHY'}
+    manager.process_cancel_events = {'navigation2': threading.Event()}
+    manager.sensor_fault_reported_generation = None
+    manager.sensors_ready_now = lambda: (False, 'heartbeat timed out')
+    manager.probe_process_health = lambda _name: (
+        True, '', False)
+
+    manager.health_check_callback()
+    manager.health_check_callback()
+
+    assert manager.fault_pub.messages == [
+        'navigation2: 传感器健康故障: heartbeat timed out']
+    assert manager.process_states['navigation2'] == 'FAILED'
 
 
 def test_navigation_fault_cancels_goal_stops_robot_and_starts_cleanup(monkeypatch):

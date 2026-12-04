@@ -38,7 +38,7 @@ def main():
         expected_sha256 = None
         roi = args.roi or (0.0, 0.0, 1.0, 1.0)
         confidence = 0.5 if args.confidence is None else args.confidence
-        class_mapping = {0: "RED", 1: "GREEN"}
+        class_mapping = {0: "RED", 2: "GREEN"}
 
     detector = Detector(
         TensorRTRunner(engine, expected_sha256),

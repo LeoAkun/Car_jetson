@@ -22,19 +22,21 @@ def context_with_defaults(module):
     context = LaunchContext()
     for action in module.generate_launch_description().entities:
         if isinstance(action, DeclareLaunchArgument):
+            if action.name == 'sensors_ready_timeout_sec':
+                context.launch_configurations[action.name] = '0.75'
             action.execute(context)
     return context
 
 
-def test_default_graph_contains_required_sensors_and_no_navigation():
+def test_default_graph_reuses_base_sensors_and_has_no_navigation():
     module = launch_module()
     nodes = [n for n in module.create_nodes(context_with_defaults(module)) if isinstance(n, Node)]
     packages = [n.node_package for n in nodes]
     assert packages.count('cmdvel_2_ecu') == 1
-    assert packages.count('lakibeam1') == 1
-    assert 'chassis_driver' in packages and 'fdilink_ahrs' in packages
+    assert packages.count('lakibeam1') == 0
+    assert 'chassis_driver' not in packages and 'fdilink_ahrs' not in packages
     assert 'nav2' not in packages and 'multi_map_navigation' not in packages
-    assert len(nodes) == 9
+    assert len(nodes) == 5
 
 
 def test_rear_lidar_scan_order_matches_static_p0_diagnostics():

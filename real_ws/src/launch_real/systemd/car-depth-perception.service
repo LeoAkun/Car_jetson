@@ -1,0 +1,19 @@
+[Unit]
+Description=Optional D435i pothole perception process group
+Requires=car-sensors.service
+After=car-sensors.service
+
+[Service]
+Type=simple
+User=akun
+Group=akun
+SupplementaryGroups=video plugdev
+WorkingDirectory=/home/akun/workspace/Car_jetson
+Environment=HOME=/home/akun
+ExecStart=/bin/bash -lc "source /opt/ros/humble/setup.bash && source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash && exec ros2 launch launch_real depth_perception.launch.py"
+Restart=no
+TimeoutStopSec=20
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

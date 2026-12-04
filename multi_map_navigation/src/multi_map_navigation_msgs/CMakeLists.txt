@@ -29,6 +29,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LioCorrectionEvent.msg"
   "msg/EpochOdometry.msg"
   "msg/LioMapOdomCorrection.msg"
+  "msg/LioMappingPose.msg"
+  "msg/StaticMapConstraint.msg"
   "srv/StartProcess.srv"
   "srv/ShutdownProcess.srv"
   "srv/GetProcessStatus.srv"

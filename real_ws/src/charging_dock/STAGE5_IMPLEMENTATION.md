@@ -43,7 +43,8 @@ colcon test --packages-select charging_dock cmdvel_2_ecu \
 ```bash
 source /opt/ros/humble/setup.bash
 source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash
-ros2 launch charging_dock fixed_trajectory_docking.launch.py
+ros2 launch charging_dock fixed_trajectory_docking.launch.py \
+  sensors_ready_timeout_sec:=0.75
 ```
 
 另一个终端依次执行：
@@ -79,7 +80,8 @@ ros2 service call /command_mux/set_dock_active \
 
 ```bash
 ros2 launch charging_dock fixed_trajectory_docking.launch.py \
-  dry_run:=false allow_motion:=true run_distance_limit_m:=0.10
+  dry_run:=false allow_motion:=true run_distance_limit_m:=0.10 \
+  sensors_ready_timeout_sec:=0.75
 ```
 
 然后先请求对接控制权，再启动控制器：

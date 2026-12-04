@@ -24,9 +24,13 @@
 
 ## 控制权与制动
 
-`cmdvel_to_ecu` 随整车驱动常驻，但启动后不会主动发布 `/ecu`。只有 `/vehicle_status` 反馈新鲜且实体自动驾驶按钮 `is_autodrive=true` 时，节点才把新的速度指令转换为底盘帧；按钮切回手动后，后续速度指令和看门狗输出都会被抑制。重新进入自动驾驶后必须收到一条新的速度指令才会恢复下发。
+`cmdvel_to_ecu` 随Navigation2任务启动，不属于常驻基础传感器服务。节点启动时必须先取得 `/run/lock/car-ecu-publisher.lock`；锁冲突时会在创建 `/ecu` publisher前非零退出。锁文件本身不删除，进程关闭后由内核释放锁。
 
-普通零速、非法输入和速度源超时均不会设置 `Ecu.brake`。JD03协议会把该字段同时映射为制动模式和电子驻车，因此转换器固定使用 `brake=false`，不根据零速推导驻车。速度源超过 `input_timeout_sec` 后，节点只发送一次 `motor=0`、N挡、`brake=false` 的中性停止帧，然后停止发布，避免导航退出后持续请求自动模式并覆盖人工操作。现场紧急制动和驻车由车辆硬件及人工保护负责。
+只有 `/vehicle_status` 反馈新鲜且实体自动驾驶按钮 `is_autodrive=true` 时，节点才下发底盘帧；按钮切回手动后，后续速度指令和看门狗输出都会被抑制。
+
+转换节点还要求可靠、volatile的 `/sensors_ready` 周期心跳。收到 `false` 或心跳超过 `sensors_ready_timeout_sec` 后，本进程生命周期内锁住所有非零输出；自动驾驶反馈仍新鲜时持续发布零速制动，直到NavigationManager清理完整导航进程组。健康重新变成`true`不会解锁旧任务。
+
+新鲜的正常零速和安全故障锁使用现有JD03制动停车语义。普通速度源超时或车辆反馈失效仍按既有逻辑发送一次中性释放并停止输出；车辆已经退出自动驾驶时不会发送会重新请求自动模式的ECU帧。
 
 离线回归测试为 `test/test_docking_conversion.py`，使用假时钟和普通Python对象调用转换方法，不初始化rclpy、不创建节点、发布器或看门狗。安装更新只需重建该包；Nav2当前安装配置链接到源码。旧自定义参数文件需一并迁移，不能继续把0.8作为m/s填入低速补偿参数。
 
@@ -38,7 +42,8 @@
 ros2 run cmdvel_2_ecu cmdvel_2_ecu --ros-args \
   --params-file /home/akun/workspace/Car_jetson/real_ws/install/cmdvel_2_ecu/share/cmdvel_2_ecu/config/config.yaml \
   -p cmd_vel_topic:=/cmd_vel_remote \
-  -p require_localization:=false
+  -p require_localization:=false \
+  -p sensors_ready_timeout_sec:=0.75
 ```
 
 该命令只用于远程模式，并要求系统中只有一个 `cmdvel_2_ecu`、一个 `/ecu` 发布者和一个 `chassis_driver`。远程模式不得同时启动 Nav2 控制链。

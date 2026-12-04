@@ -21,7 +21,6 @@ src/
 ├── PROJECT_ARCHITECTURE.md          # 架构设计说明
 ├── QUICK_REFERENCE.md               # 快速参考
 ├── SUMMARY.md                       # 修改总结
-├── kill_all.sh                      # 辅助关闭脚本
 ├── test_api_format.py               # API 格式测试脚本
 ├── test_map_switch.sh               # 地图切换测试脚本
 ├── test_nav2_server.py              # Nav2 服务测试脚本

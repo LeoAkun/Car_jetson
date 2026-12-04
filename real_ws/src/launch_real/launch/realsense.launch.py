@@ -10,6 +10,7 @@ from launch.substitutions import LaunchConfiguration
 def generate_launch_description():
     serial_no = LaunchConfiguration('serial_no')
     depth_profile = LaunchConfiguration('depth_module.depth_profile')
+    use_sim_time = LaunchConfiguration('use_sim_time')
 
     realsense_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -36,6 +37,7 @@ def generate_launch_description():
             'align_depth.enable': 'false',
             'publish_tf': 'true',
             'initial_reset': 'false',
+            'use_sim_time': use_sim_time,
         }.items(),
     )
 
@@ -49,6 +51,11 @@ def generate_launch_description():
             'depth_module.depth_profile',
             default_value='848x480x30',
             description='RealSense depth stream profile',
+        ),
+        DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            description='Use simulation clock',
         ),
         realsense_launch,
     ])

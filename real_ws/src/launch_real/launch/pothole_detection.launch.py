@@ -18,6 +18,7 @@ def generate_launch_description():
     camera_roll = LaunchConfiguration('camera_roll')
     camera_pitch = LaunchConfiguration('camera_pitch')
     camera_yaw = LaunchConfiguration('camera_yaw')
+    use_sim_time = LaunchConfiguration('use_sim_time')
 
     camera_tf = Node(
         package='tf2_ros',
@@ -46,7 +47,7 @@ def generate_launch_description():
         ),
         launch_arguments={
             'params_file': params_file,
-            'use_sim_time': 'false',
+            'use_sim_time': use_sim_time,
         }.items(),
     )
 
@@ -70,6 +71,7 @@ def generate_launch_description():
             description='Downward camera pitch, radians',
         ),
         DeclareLaunchArgument('camera_yaw', default_value='0.0'),
+        DeclareLaunchArgument('use_sim_time', default_value='false'),
         camera_tf,
         detector,
     ])

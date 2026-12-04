@@ -12,6 +12,7 @@ import math
 import threading
 import fcntl
 import os
+import time
 
 import rclpy
 from geometry_msgs.msg import TransformStamped
@@ -20,6 +21,7 @@ from multi_map_navigation_msgs.msg import (
     LioMapOdomCorrection,
     LocalizationResult,
     LocalizationSession,
+    StaticMapConstraint,
 )
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -86,11 +88,8 @@ class MapOdomAuthority(Node):
     MAX_FITNESS_SCORE = 0.05
     DIRECT_ACCEPT_THRESHOLD = 0.025
     MAX_RESULT_CLOUD_AGE_NS = 120_000_000_000
-    MAX_CORRECTION_AGE_NS = 500_000_000
     VEHICLE_STATUS_MAX_AGE_NS = 500_000_000
     VEHICLE_STOP_SPEED_MPS = 0.01
-    SMALL_CORRECTION_TRANSLATION = 0.05
-    SMALL_CORRECTION_ROTATION = math.radians(1.0)
 
     def __init__(self):
         super().__init__('map_odom_authority')
@@ -102,8 +101,12 @@ class MapOdomAuthority(Node):
         self._accepted_pose = None
         self._current_map_odom = None
         self._pending_result = None
-        self._map_lio_transform = None
-        self._target_map_odom = None
+        self._latest_map_lio = None
+        self._latest_lio_map_odom = None
+        self._minimum_constraint_stamp_ns = 0
+        self._last_static_constraint_stamp_ns = 0
+        self._fixed_map_odom_z = 0.0
+        self._last_filter_time_ns = 0
         self._active_lio_identity = None
         self._last_correction_epoch = 0
         self._rejected_correction_epochs = set()
@@ -121,6 +124,13 @@ class MapOdomAuthority(Node):
             'map_directory',
             '/home/akun/workspace/Car_jetson/multi_map_navigation/src/map')
         self._map_directory = self.get_parameter('map_directory').value
+        self.declare_parameter(
+            'static_constraint_topic', '/static_map/constraint')
+        self.declare_parameter('map_odom_smoothing_tau_sec', 2.0)
+        static_constraint_topic = self.get_parameter(
+            'static_constraint_topic').value
+        self._map_odom_smoothing_tau_sec = float(self.get_parameter(
+            'map_odom_smoothing_tau_sec').value)
 
         latched_qos = QoSProfile(depth=1)
         latched_qos.reliability = ReliabilityPolicy.RELIABLE
@@ -142,6 +152,15 @@ class MapOdomAuthority(Node):
             '/lio_sam/map_odom_correction',
             self.lio_correction_callback,
             20,
+        )
+        constraint_qos = QoSProfile(depth=1)
+        constraint_qos.reliability = ReliabilityPolicy.RELIABLE
+        constraint_qos.durability = DurabilityPolicy.VOLATILE
+        self._static_constraint_sub = self.create_subscription(
+            StaticMapConstraint,
+            static_constraint_topic,
+            self.static_constraint_callback,
+            constraint_qos,
         )
         self._vehicle_status_sub = self.create_subscription(
             VehicleStatus,
@@ -218,17 +237,20 @@ class MapOdomAuthority(Node):
 
     @staticmethod
     def _message_transform_to_tuple(transform):
-        return (
-            (transform.translation.x,
-             transform.translation.y,
-             transform.translation.z),
-            _normalize_quaternion((
-                transform.rotation.x,
-                transform.rotation.y,
-                transform.rotation.z,
-                transform.rotation.w,
-            )),
+        translation = (
+            transform.translation.x,
+            transform.translation.y,
+            transform.translation.z,
         )
+        if not all(math.isfinite(value) for value in translation):
+            raise ValueError('invalid translation')
+        quaternion = _normalize_quaternion((
+            transform.rotation.x,
+            transform.rotation.y,
+            transform.rotation.z,
+            transform.rotation.w,
+        ))
+        return translation, quaternion
 
     @staticmethod
     def _transform_distance(left, right):
@@ -250,18 +272,40 @@ class MapOdomAuthority(Node):
         return translation, abs(yaw), abs(relative[0][2])
 
     @staticmethod
-    def _planarize_target(current, target):
-        """Keep map->odom a 2-D transform; vertical odometry stays local."""
-        tx, ty, _ = target[0]
-        qx, qy, qz, qw = target[1]
-        yaw = math.atan2(
+    def _yaw_from_quaternion(quaternion):
+        qx, qy, qz, qw = quaternion
+        return math.atan2(
             2.0 * (qw * qz + qx * qy),
             1.0 - 2.0 * (qy * qy + qz * qz),
         )
+
+    @staticmethod
+    def _yaw_quaternion(yaw):
         half = yaw * 0.5
+        return (0.0, 0.0, math.sin(half), math.cos(half))
+
+    @classmethod
+    def _planarize_transform(cls, transform, fixed_z):
+        """Keep global correction in x/y/yaw; local odometry owns 3-D motion."""
+        tx, ty, _ = transform[0]
+        yaw = cls._yaw_from_quaternion(transform[1])
+        return ((tx, ty, fixed_z), cls._yaw_quaternion(yaw))
+
+    @classmethod
+    def _se2_interpolate(cls, current, target, alpha, fixed_z):
+        current_yaw = cls._yaw_from_quaternion(current[1])
+        target_yaw = cls._yaw_from_quaternion(target[1])
+        delta_yaw = math.atan2(
+            math.sin(target_yaw - current_yaw),
+            math.cos(target_yaw - current_yaw),
+        )
         return (
-            (tx, ty, current[0][2]),
-            (0.0, 0.0, math.sin(half), math.cos(half)),
+            (
+                current[0][0] + alpha * (target[0][0] - current[0][0]),
+                current[0][1] + alpha * (target[0][1] - current[0][1]),
+                fixed_z,
+            ),
+            cls._yaw_quaternion(current_yaw + alpha * delta_yaw),
         )
 
     def _footprint_checker_locked(self):
@@ -349,107 +393,88 @@ class MapOdomAuthority(Node):
             and self._vehicle_speed_mps <= self.VEHICLE_STOP_SPEED_MPS
         )
 
-    def _enter_correction_guard_locked(self, reason):
-        if not self._correction_guard_degraded:
-            self._publish_guard_status_locked('DEGRADED', reason)
-        self._correction_guard_degraded = True
-        self._stationary_relocalization_latched = True
-        self._correction_guard_reason = reason
-        self._target_map_odom = None
-
     def lio_correction_callback(self, message):
         with self._lock:
             if not self._active_session_id or self._accepted_pose is None:
                 return False
-            if self._stamp_to_ns(message.header.stamp) < self._session_start_ns:
+            correction_stamp_ns = self._stamp_to_ns(message.header.stamp)
+            if correction_stamp_ns < self._session_start_ns:
+                return False
+            if correction_stamp_ns <= self._minimum_constraint_stamp_ns:
                 return False
             identity = (message.instance_id, int(message.generation))
             if not identity[0] or identity[1] <= 0:
                 return False
-            if self._active_lio_identity is None:
-                self._active_lio_identity = identity
-            elif identity != self._active_lio_identity:
+            if (self._active_lio_identity is not None
+                    and identity != self._active_lio_identity):
                 self.get_logger().warning(
                     '拒绝非当前 LIO 实例的动态修正: '
                     f'{identity} != {self._active_lio_identity}')
                 return False
             epoch = int(message.correction_epoch)
-            if epoch < self._last_correction_epoch:
-                return False
-            if epoch == self._last_correction_epoch and epoch != 0:
-                return not self._correction_guard_degraded
-            if self._dynamic_fault_latched:
-                return False
-
-            correction_stamp_ns = self._stamp_to_ns(message.header.stamp)
-            try:
-                correction_age_ns = (
-                    self.get_clock().now().nanoseconds - correction_stamp_ns)
-            except (AttributeError, RuntimeError):
-                correction_age_ns = 0
-            if (correction_age_ns < -self.MAX_CORRECTION_AGE_NS or
-                    correction_age_ns > self.MAX_CORRECTION_AGE_NS):
-                self._last_correction_epoch = epoch
-                self._enter_correction_guard_locked(
-                    f'correction age {correction_age_ns / 1e9:.3f}s outside ±0.500s')
+            if epoch <= self._last_correction_epoch:
                 return False
             if not message.accepted:
-                self._dynamic_fault_latched = True
                 if epoch not in self._rejected_correction_epochs:
                     self._rejected_correction_epochs.add(epoch)
                     self._publish_dynamic_fault_locked(
                         'MAP_ODOM_CORRECTION_REJECTED: '
                         f'epoch={epoch}; state={message.state}; '
                         f'reason={message.reason}')
+                if self._active_lio_identity == identity:
+                    self._last_correction_epoch = epoch
                 return False
 
             try:
                 lio_map_odom = self._message_transform_to_tuple(
                     message.lio_map_to_odom_target)
             except ValueError as error:
-                self._dynamic_fault_latched = True
                 self._publish_dynamic_fault_locked(
                     f'MAP_ODOM_CORRECTION_INVALID: {error}')
                 return False
 
+            if self._active_lio_identity is None:
+                self._active_lio_identity = identity
             current_map_odom = (
                 self._current_map_odom
                 or self._pose_to_transform(self._accepted_pose))
-            if self._map_lio_transform is None:
-                self._map_lio_transform = _compose_transform(
+            self._latest_lio_map_odom = lio_map_odom
+            if self._latest_map_lio is None:
+                self._latest_map_lio = _compose_transform(
                     current_map_odom, _inverse_transform(lio_map_odom))
-            target = _compose_transform(
-                self._map_lio_transform, lio_map_odom)
-            target = self._planarize_target(current_map_odom, target)
-            translation, rotation, _ = self._planar_transform_distance(
-                current_map_odom, target)
+            self._last_correction_epoch = epoch
+            return True
 
-            if self._correction_guard_degraded:
-                self._last_correction_epoch = epoch
-                self.get_logger().warning(
-                    '保持当前 map->odom，等待静止重定位: '
-                    f'epoch={epoch}, reason={self._correction_guard_reason}')
+    def static_constraint_callback(self, message):
+        with self._lock:
+            if not self._active_session_id or self._accepted_pose is None:
+                return False
+            if (message.session_id != self._active_session_id
+                    or message.map_id != self._active_map_id):
+                return False
+            constraint_stamp_ns = self._stamp_to_ns(message.header.stamp)
+            if constraint_stamp_ns < self._session_start_ns:
+                return False
+            if constraint_stamp_ns <= self._minimum_constraint_stamp_ns:
+                return False
+            if constraint_stamp_ns <= self._last_static_constraint_stamp_ns:
+                return False
+            identity = (message.instance_id, int(message.generation))
+            if not identity[0] or identity[1] <= 0:
+                return False
+            if (self._active_lio_identity is not None
+                    and identity != self._active_lio_identity):
+                return False
+            try:
+                map_lio = self._message_transform_to_tuple(
+                    message.map_to_lio_map)
+            except ValueError:
                 return False
 
-            residual_translation = abs(float(message.translation_residual))
-            residual_rotation = abs(float(message.yaw_residual))
-            is_medium = (
-                residual_translation > self.SMALL_CORRECTION_TRANSLATION
-                or residual_rotation > self.SMALL_CORRECTION_ROTATION
-            )
-            if is_medium:
-                self.get_logger().warning(
-                    '接受中等动态修正并直接应用目标: '
-                    f'epoch={epoch}, residual_translation='
-                    f'{residual_translation:.6f}, residual_rotation='
-                    f'{residual_rotation:.6f}, target_translation='
-                    f'{translation:.6f}, target_rotation='
-                    f'{rotation:.6f}')
-
-            self._target_map_odom = target
-            if translation < 1e-9 and rotation < 1e-9:
-                self._target_map_odom = None
-            self._last_correction_epoch = epoch
+            if self._active_lio_identity is None:
+                self._active_lio_identity = identity
+            self._latest_map_lio = map_lio
+            self._last_static_constraint_stamp_ns = constraint_stamp_ns
             return True
 
     def localization_session_callback(self, message):
@@ -469,13 +494,18 @@ class MapOdomAuthority(Node):
             if changed:
                 self._accepted_pose = None
                 self._current_map_odom = None
-                self._map_lio_transform = None
-                self._target_map_odom = None
+                self._latest_map_lio = None
+                self._latest_lio_map_odom = None
+                self._minimum_constraint_stamp_ns = 0
+                self._last_static_constraint_stamp_ns = 0
+                self._fixed_map_odom_z = 0.0
+                self._last_filter_time_ns = 0
                 self._active_lio_identity = None
                 self._last_correction_epoch = 0
                 self._rejected_correction_epochs.clear()
                 self._dynamic_fault_latched = False
                 self._correction_guard_degraded = False
+                self._stationary_relocalization_latched = False
                 self._correction_guard_reason = ''
             self._active_session_id = message.session_id
             self._active_map_id = message.map_id
@@ -586,12 +616,23 @@ class MapOdomAuthority(Node):
                     f'{footprint_reason}')
                 return False
 
+        replacing_current_result = self._accepted_pose is not None
+        preserved_identity = self._active_lio_identity
+        preserved_epoch = self._last_correction_epoch
+        result_transform = self._pose_to_transform(message.pose)
+        self._fixed_map_odom_z = result_transform[0][2]
         self._accepted_pose = message.pose
-        self._current_map_odom = self._pose_to_transform(message.pose)
-        self._target_map_odom = None
-        self._map_lio_transform = None
-        self._active_lio_identity = None
-        self._last_correction_epoch = 0
+        self._current_map_odom = self._planarize_transform(
+            result_transform, self._fixed_map_odom_z)
+        self._latest_map_lio = None
+        self._latest_lio_map_odom = None
+        self._minimum_constraint_stamp_ns = cloud_stamp_ns
+        self._last_static_constraint_stamp_ns = cloud_stamp_ns
+        self._last_filter_time_ns = 0
+        self._active_lio_identity = (
+            preserved_identity if replacing_current_result else None)
+        self._last_correction_epoch = (
+            preserved_epoch if replacing_current_result else 0)
         self._rejected_correction_epochs.clear()
         self._dynamic_fault_latched = False
         self._correction_guard_degraded = False
@@ -614,19 +655,30 @@ class MapOdomAuthority(Node):
         self._accepted_pose = None
         self._current_map_odom = None
         self._pending_result = None
-        self._map_lio_transform = None
-        self._target_map_odom = None
+        self._latest_map_lio = None
+        self._latest_lio_map_odom = None
+        self._minimum_constraint_stamp_ns = 0
+        self._last_static_constraint_stamp_ns = 0
+        self._fixed_map_odom_z = 0.0
+        self._last_filter_time_ns = 0
         self._active_lio_identity = None
         self._last_correction_epoch = 0
         self._rejected_correction_epochs.clear()
         self._dynamic_fault_latched = False
         self._correction_guard_degraded = False
+        self._stationary_relocalization_latched = False
         self._correction_guard_reason = ''
         self._publish_guard_status_locked(
             'INACTIVE', 'localization session is not active')
 
     def publish_transform(self):
         with self._lock:
+            now_ns = time.monotonic_ns()
+            if self._last_filter_time_ns == 0:
+                self._last_filter_time_ns = now_ns
+            dt = (now_ns - self._last_filter_time_ns) / 1e9
+            self._last_filter_time_ns = now_ns
+
             self._publish_status_heartbeat_locked()
             current = self._current_map_odom
             session_id = self._active_session_id
@@ -634,23 +686,20 @@ class MapOdomAuthority(Node):
             if current is None or not session_id:
                 return
 
-            if self._target_map_odom is not None:
-                candidate = self._target_map_odom
-                legal, reason = self._candidate_footprint_legal_locked(
-                    candidate)
-                if legal:
-                    current = candidate
-                    self._current_map_odom = current
-                    self._target_map_odom = None
+            if (self._latest_map_lio is not None
+                    and self._latest_lio_map_odom is not None):
+                target = _compose_transform(
+                    self._latest_map_lio, self._latest_lio_map_odom)
+                target = self._planarize_transform(
+                    target, self._fixed_map_odom_z)
+                if self._map_odom_smoothing_tau_sec <= 0.0:
+                    alpha = 1.0
                 else:
-                    if reason.startswith('odom -> base_link unavailable'):
-                        self.get_logger().warning(reason)
-                    else:
-                        self._target_map_odom = None
-                        self._dynamic_fault_latched = True
-                        self._publish_dynamic_fault_locked(
-                            'MAP_ODOM_CORRECTION_FOOTPRINT_REJECTED: '
-                            f'{reason}')
+                    alpha = 1.0 - math.exp(
+                        -dt / self._map_odom_smoothing_tau_sec)
+                current = self._se2_interpolate(
+                    current, target, alpha, self._fixed_map_odom_z)
+                self._current_map_odom = current
 
         transform = TransformStamped()
         transform.header.stamp = self.get_clock().now().to_msg()

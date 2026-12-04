@@ -11,9 +11,12 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        (os.path.join('share', package_name + '/launch'), ['launch/' + 'multi_map_navigation.launch.py']),
+        (os.path.join('share', package_name + '/launch'),
+            ['launch/' + 'multi_map_navigation.launch.py']),
         (os.path.join('share', package_name + '/config'), ['config/' + 'mqtt_config.yaml']),
         (os.path.join('share', package_name + '/config'), ['config/' + 'navigation_config.yaml']),
+        (os.path.join('share', package_name + '/config'),
+            ['config/' + 'traffic_light.yaml']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -36,6 +39,8 @@ setup(
             'map_switch_controller = multi_map_navigation.map_switch_controller:main',
             'process_manager = multi_map_navigation.process_manager:main',
             'map_odom_authority = multi_map_navigation.map_odom_authority:main',
+            'traffic_light_bridge = '
+            'multi_map_navigation.traffic_light_bridge:main',
         ],
     },
 )

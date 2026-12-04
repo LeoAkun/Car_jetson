@@ -1,0 +1,23 @@
+[Unit]
+Description=Car base sensors with fixed staggered startup
+Requires=car-sensor-bridge-ensure.service
+After=NetworkManager.service car-sensor-bridge-ensure.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=akun
+Group=akun
+SupplementaryGroups=dialout plugdev
+WorkingDirectory=/home/akun/workspace/Car_jetson
+Environment=HOME=/home/akun
+Environment=CAR_SENSORS_SYSTEMD_OWNER=1
+ExecStart=/bin/bash -lc "source /opt/ros/humble/setup.bash && source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash && exec ros2 launch launch_real sensors.launch.py"
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=25
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

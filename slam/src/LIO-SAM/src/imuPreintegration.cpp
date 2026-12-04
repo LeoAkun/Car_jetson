@@ -137,15 +137,11 @@ public:
     Eigen::Isometry3d continuousOdomReference = Eigen::Isometry3d::Identity();
     Eigen::Isometry3d lastReferenceIncrementalPose =
         Eigen::Isometry3d::Identity();
-    Eigen::Isometry3d targetStabilityReference = Eigen::Isometry3d::Identity();
     bool hasContinuousOdomReference = false;
     bool hasLastReferenceIncrementalPose = false;
     std::string referenceInstanceId;
     uint64_t referenceGeneration = 0;
     uint64_t referenceEpoch = 0;
-    bool hasTargetStabilityReference = false;
-    bool targetIsolationPending = false;
-    std::size_t targetStableSamples = 0;
     int64_t lastEvaluatedTargetAnchorStamp = 0;
     int64_t lastInputStamp = 0;
     bool hasLastPublishedPose = false;
@@ -300,19 +296,6 @@ public:
     static double yawOf(const Eigen::Isometry3d & transform)
     {
         return std::atan2(transform.rotation()(1, 0), transform.rotation()(0, 0));
-    }
-
-    static bool targetIsStable(
-        const Eigen::Isometry3d & reference,
-        const Eigen::Isometry3d & target)
-    {
-        const Eigen::Isometry3d delta = reference.inverse() * target;
-        Eigen::Quaterniond rotation(delta.rotation());
-        if (!rotation.coeffs().allFinite() || rotation.norm() <= 1e-12)
-            return false;
-        rotation.normalize();
-        return delta.translation().norm() <= 0.30 &&
-               Eigen::AngleAxisd(rotation).angle() <= 0.087266462;
     }
 
     void storePublishedOdomSample(
@@ -582,12 +565,6 @@ public:
             referenceGeneration = 0;
             referenceEpoch = 0;
             lastInputStamp = 0;
-            if (hasLastPublishedPose)
-            {
-                targetIsolationPending = true;
-                targetStableSamples = 0;
-                hasTargetStabilityReference = false;
-            }
             // Preserve the final legal odom pose across an in-process IMU
             // reset.  The first valid epoch after recovery will calculate a
             // fresh continuity offset against this pose.  A process restart
@@ -748,9 +725,6 @@ public:
                         get_logger(), *get_clock(), 2000,
                         "TFUSION_REFERENCE_QUARANTINED reason=non_rigid_delta; "
                         "holding the last valid continuous odom reference");
-                    targetIsolationPending = true;
-                    targetStableSamples = 0;
-                    hasTargetStabilityReference = false;
                     hasLastReferenceIncrementalPose = false;
                 }
             }
@@ -771,9 +745,6 @@ public:
                         "TFUSION_REFERENCE_QUARANTINED "
                         "reason=non_rigid_prediction; holding the last valid "
                         "continuous odom reference");
-                    targetIsolationPending = true;
-                    targetStableSamples = 0;
-                    hasTargetStabilityReference = false;
                     hasLastReferenceIncrementalPose = false;
                 }
             }
@@ -784,22 +755,12 @@ public:
         referenceGeneration = message->generation;
         referenceEpoch = message->correction_epoch;
         lastInputStamp = stamp;
-        if (inputGap)
-        {
-            targetIsolationPending = true;
-            targetStableSamples = 0;
-            hasTargetStabilityReference = false;
-        }
-
         if (!sameIdentity(message->instance_id, message->generation, activeAnchor) ||
             message->correction_epoch != activeAnchor.epoch)
         {
             // The independent reference above still consumes monotonic source
             // deltas while the matching optimized anchor is unavailable. It
             // is not advanced a second time here.
-            targetIsolationPending = true;
-            targetStableSamples = 0;
-            hasTargetStabilityReference = false;
             state = CorrectionState::WAITING_FOR_EPOCH;
             RCLCPP_WARN_THROTTLE(
                 get_logger(), *get_clock(), 2000,
@@ -820,14 +781,7 @@ public:
         double dt = 0.01;
         if (lastPublishedStamp > 0 && stamp > lastPublishedStamp)
             dt = static_cast<double>(stamp - lastPublishedStamp) * 1e-9;
-        const bool outputGap = lastPublishedStamp > 0 && dt > 0.5;
         dt = std::max(0.0, std::min(0.5, dt));
-        if (outputGap)
-        {
-            targetIsolationPending = true;
-            targetStableSamples = 0;
-            hasTargetStabilityReference = false;
-        }
 
         if (!hasContinuousOdomReference)
         {
@@ -902,7 +856,7 @@ public:
                 }
                 // Do not let an invalid raw sample contaminate the separate
                 // timestamp-aligned target reference.  Continue from the
-                // last legal motion until three valid samples recover.
+                // last legal motion until the continuity tracker recovers.
                 continuousOdomReference = continuousOdomBeforeInputUpdate;
                 if (hasContinuousOdomReference && hasLastLegalTwist)
                 {
@@ -911,9 +865,6 @@ public:
                     continuousOdomReference = predictedContinuousOdomReference;
                 }
                 hasLastReferenceIncrementalPose = false;
-                targetIsolationPending = true;
-                targetStableSamples = 0;
-                hasTargetStabilityReference = false;
                 candidate = predictFromLastLegalMotion(dt);
                 publishMapCorrection = false;
                 usingContinuityPrediction = true;
@@ -938,9 +889,6 @@ public:
                         continuousOdomReference = predictedContinuousOdomReference;
                     }
                     hasLastReferenceIncrementalPose = false;
-                    targetIsolationPending = true;
-                    targetStableSamples = 0;
-                    hasTargetStabilityReference = false;
                     candidate = predictFromLastLegalMotion(dt);
                     publishMapCorrection = false;
                     usingContinuityPrediction = true;
@@ -999,14 +947,10 @@ public:
         // WAITING_FOR_EPOCH describes an incomplete timestamp/anchor pairing,
         // not a rejected scan correction. Publishing accepted=false here
         // would turn a recoverable callback-order gap into a navigation fault.
-        // Keep odometry continuous, isolate the target, and wait for the next
-        // complete epoch instead.
+        // Keep odometry continuous and wait for the next complete epoch.
         if (state == CorrectionState::WAITING_FOR_EPOCH)
         {
             publishMapCorrection = false;
-            targetIsolationPending = true;
-            targetStableSamples = 0;
-            hasTargetStabilityReference = false;
         }
 
         // Record the final continuity-limited pose that this callback will
@@ -1015,18 +959,21 @@ public:
         storePublishedOdomSample(
             stamp, message->instance_id, message->generation, candidate);
 
-        if (publishMapCorrection &&
-            activeAnchor.stamp != lastEvaluatedTargetAnchorStamp)
+        if (!activeAnchor.accepted)
+        {
+            publishMapCorrection = false;
+            lastEvaluatedTargetAnchorStamp = activeAnchor.stamp;
+        }
+
+        if (lio_sam::shouldEvaluateMapOdomTarget(
+                publishMapCorrection,
+                activeAnchor.accepted,
+                activeAnchor.stamp == lastEvaluatedTargetAnchorStamp))
         {
             Eigen::Isometry3d publishedOdomAtAnchor =
                 Eigen::Isometry3d::Identity();
             const bool hasTimestampAlignedPublishedOdom = publishedOdomAt(
                 activeAnchor.stamp, activeAnchor, publishedOdomAtAnchor);
-            const double targetAgeSec =
-                (get_clock()->now() -
-                 rclcpp::Time(
-                     activeAnchor.stamp,
-                     get_clock()->get_clock_type())).seconds();
             const bool targetInputsRigid =
                 lio_sam::isRigidTransform(activeAnchor.optimizedPose) &&
                 hasTimestampAlignedPublishedOdom &&
@@ -1040,7 +987,7 @@ public:
                 get_logger(), *get_clock(), 200,
                 "TFUSION_TARGET_TRACE epoch=%llu raw=(%.6f,%.6f,%.6f,%.6f) "
                 "published_odom=(%.6f,%.6f,%.6f,%.6f) "
-                "target=(%.6f,%.6f,%.6f,%.6f) isolation=%s",
+                "target=(%.6f,%.6f,%.6f,%.6f)",
                 static_cast<unsigned long long>(outputEpoch),
                 activeAnchor.optimizedPose.translation().x(),
                 activeAnchor.optimizedPose.translation().y(),
@@ -1053,12 +1000,9 @@ public:
                 lioMapToOdomTarget.translation().x(),
                 lioMapToOdomTarget.translation().y(),
                 lioMapToOdomTarget.translation().z(),
-                yawOf(lioMapToOdomTarget),
-                targetIsolationPending ? "true" : "false");
+                yawOf(lioMapToOdomTarget));
 
-            bool targetReady = targetInputsRigid &&
-                targetAgeSec >= -0.5 && targetAgeSec <= 0.5;
-            if (!targetReady)
+            if (!targetInputsRigid)
             {
                 if (!hasTimestampAlignedPublishedOdom)
                 {
@@ -1068,62 +1012,16 @@ public:
                         "published odom; anchor_stamp=%.9f; holding map->odom",
                         static_cast<double>(activeAnchor.stamp) * 1e-9);
                 }
-                else if (!targetInputsRigid)
+                else
                 {
                     RCLCPP_WARN_THROTTLE(
                         get_logger(), *get_clock(), 2000,
                         "TFUSION_TARGET_QUARANTINED reason=non_rigid_input; "
                         "holding map->odom");
                 }
-                else
-                {
-                    RCLCPP_WARN_THROTTLE(
-                        get_logger(), *get_clock(), 2000,
-                        "TFUSION_TARGET_QUARANTINED age=%.3f s; "
-                        "holding map->odom",
-                        targetAgeSec);
-                }
-                targetIsolationPending = true;
-                targetStableSamples = 0;
-                hasTargetStabilityReference = false;
-            }
-            else if (targetIsolationPending)
-            {
-                if (!hasTargetStabilityReference)
-                {
-                    targetStabilityReference = lioMapToOdomTarget;
-                    hasTargetStabilityReference = true;
-                    targetStableSamples = 1;
-                }
-                else if (targetIsStable(
-                             targetStabilityReference, lioMapToOdomTarget))
-                {
-                    targetStabilityReference = lioMapToOdomTarget;
-                    ++targetStableSamples;
-                }
-                else
-                {
-                    targetStabilityReference = lioMapToOdomTarget;
-                    targetStableSamples = 1;
-                }
-                targetReady = targetStableSamples >= 3;
-                if (!targetReady)
-                {
-                    RCLCPP_WARN_THROTTLE(
-                        get_logger(), *get_clock(), 2000,
-                        "TFUSION_TARGET_QUARANTINED stable_samples=%zu/3; "
-                        "holding map->odom",
-                        targetStableSamples);
-                }
-                else
-                {
-                    targetIsolationPending = false;
-                    hasTargetStabilityReference = false;
-                    targetStableSamples = 0;
-                }
             }
 
-            if (targetReady)
+            if (targetInputsRigid)
             {
                 lastEvaluatedTargetAnchorStamp = activeAnchor.stamp;
                 const auto correctionTransform =

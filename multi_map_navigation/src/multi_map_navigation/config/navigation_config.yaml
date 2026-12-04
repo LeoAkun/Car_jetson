@@ -12,6 +12,7 @@ navigation_manager:
     max_navigation_retries: 3        # 导航失败的最大重试次数
     max_retries: 3                   # 导航失败的最大重试次数（别名）
     retry_delay: 5.0                 # 重试之间的延迟（秒）
+    traffic_light_state_topic: "/traffic_light/state"
     map_directory: "/home/akun/workspace/Car_jetson/multi_map_navigation/src/map"
     docking_dry_run: true            # 实车闭环验收前仅做预检
     docking_require_charging: false  # 本阶段以几何对准、实测停车为完成条件
@@ -20,6 +21,22 @@ navigation_manager:
 map_odom_authority:
   ros__parameters:
     map_directory: "/home/akun/workspace/Car_jetson/multi_map_navigation/src/map"
+    static_constraint_topic: "/static_map/constraint"
+    map_odom_smoothing_tau_sec: 2.0
+
+traffic_light_bridge:
+  ros__parameters:
+    detector_host: "192.168.1.150"
+    result_port: 12345
+    state_topic: "/traffic_light/state"
+    connect_timeout_sec: 3.0
+    read_timeout_sec: 0.5
+    stale_timeout_sec: 2.0
+    watchdog_period_sec: 0.2
+    unknown_republish_sec: 1.0
+    reconnect_initial_sec: 1.0
+    reconnect_max_sec: 10.0
+    max_result_line_bytes: 4096
 
 # 地图切换控制器配置
 map_switch_controller:
@@ -38,11 +55,31 @@ process_manager:
     health_check_interval: 1.0       # 进程健康检查间隔（秒）
     health_failure_threshold: 3      # 连续失败次数，避免DDS短暂抖动触发误报
     liosam_recovery_grace_sec: 5.0   # 预积分曾就绪后短暂重同步的等待窗口（秒）
-    liosam_stable_correction_count: 10  # 连续可靠扫描修正达到此数量后才允许启动Nav2
-    liosam_stable_translation_m: 0.05   # 稳定扫描修正的平移上限（米）
-    liosam_stable_yaw_deg: 1.0          # 稳定扫描修正的偏航上限（度）
     lifecycle_query_timeout: 1.0     # 查询全部Nav2生命周期状态的最长等待时间
     shutdown_timeout: 10.0           # 进程关闭超时时间（秒）
+    # ProcessManager与最终ECU转换节点共用这一心跳超时。
+    sensors_ready_timeout_sec: 0.75
+    # 坑洞感知只控制可选costmap图层；超时后关闭并清理该图层，不结束导航。
+    pothole_ready_timeout_sec: 0.75
+    navigation2_required_processes:
+      - "component_container_isolated"
+      - "/lib/charging_dock/command_mux"
+      - "/lib/cmdvel_2_ecu/cmdvel_2_ecu"
+    navigation2_required_nodes:
+      - "/nav2_container"
+      - "/controller_server"
+      - "/smoother_server"
+      - "/planner_server"
+      - "/behavior_server"
+      - "/bt_navigator"
+      - "/waypoint_follower"
+      - "/velocity_smoother"
+      - "/collision_monitor"
+      - "/map_server"
+      - "/lifecycle_manager_navigation"
+      - "/lifecycle_manager_localization"
+      - "/command_mux"
+      - "/cmdvel_to_ecu"
     liosam_required_processes:
       - "lio_sam_imuPreintegration"
       - "/lib/lio_sam/lio_sam_frontend"

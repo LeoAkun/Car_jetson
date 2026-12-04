@@ -46,7 +46,7 @@
 
 多物体关联按预测桩位、朝向及完整轮廓筛选，不取最近回波；共享配置新增 `face_depth_gate=0.15 m`，相对本次 P0 和连续跟踪目标都限制法向位置误差，保留原有 0.35 m 总位置门限。真实桩体被遮挡而只剩纵向错位的同宽物体时，保持识别失败。该关联及隔离 ROS 仿真等相关检查共 81 项通过；全包检查仍有既有版权与 docstring 风格失败，详见诊断记录。
 
-完整运行中 `launch_real run.launch.py` 需启用 `enable_relative_lidar_docking:=true` 才启动相对对接控制链；它与本包读取同一份共享识别配置。双雷达启动默认点序已同步，未启用对接时不会自行执行 Dock 动作。
+完整导航由 `nav2/run.real_launch.py` 从启动时提供相对对接Action服务、mux和唯一ECU转换节点；旧的 `launch_real run.launch.py` 已禁用。它与本包读取同一份共享识别配置，未到充电点时不会自行执行Dock动作。
 
 ## 编译
 
@@ -64,13 +64,14 @@ source install/setup.bash
 
 ## 先静态预检
 
-关闭正在运行的导航、普通速度转换器、旧对接控制器及重复的硬件驱动，然后将车人工停在 P0、切换底盘自动驾驶开关：
+基础传感器生产服务应保持运行；关闭正在运行的导航、普通速度转换器和旧对接控制器，然后将车人工停在 P0、切换底盘自动驾驶开关：
 
 ```bash
-ros2 launch charging_dock_standalone standalone_docking.launch.py
+ros2 launch charging_dock_standalone standalone_docking.launch.py \
+  sensors_ready_timeout_sec:=0.75
 ```
 
-默认 `dry_run:=true`，启动后自动等待新鲜 CAN、IMU、本地里程计、扫描和 TF，确认持续停车后，把当前本地位姿保存为本次 P0，调用对接 Action。`READY` 表示预检通过，不会倒车。启动过程超时会显示具体等待项并锁定停止。默认启动会占用硬件并发出零速/刹车命令，静态预检也需准备好车辆。
+默认 `dry_run:=true`，并复用 `car-sensors.service` 已启动的底盘、IMU、后雷达和静态TF，不会再启动第二套驱动。确认持续停车后，把当前本地位姿保存为本次 P0，调用对接 Action。`READY` 表示预检通过，不会倒车。启动过程超时会显示具体等待项并锁定停止。静态预检也会占用唯一ECU转换入口并发出零速/刹车命令，仍需准备好车辆。
 
 ```bash
 ros2 topic echo /standalone_docking/state
@@ -86,13 +87,16 @@ ros2 topic echo /docking_feedback_odometry/state
 先完成机械外参、25 cm 背板回波、约 5.7 cm 偏移、实车轮廓、IMU 轴向、CAN 速度单位与制动标定。共享配置中的轮廓和转向参数仍是待实测值。确认后可在启动时显式启用运动：
 
 ```bash
-ros2 launch charging_dock_standalone standalone_docking.launch.py dry_run:=false calibrated:=true
+ros2 launch charging_dock_standalone standalone_docking.launch.py \
+  dry_run:=false calibrated:=true sensors_ready_timeout_sec:=0.75
 ```
 
 此命令会在传感器就绪且实测停车后**自动开始倒车**。若希望启动传感器后再手动开始，加 `auto_start:=false`：
 
 ```bash
-ros2 launch charging_dock_standalone standalone_docking.launch.py dry_run:=false calibrated:=true auto_start:=false
+ros2 launch charging_dock_standalone standalone_docking.launch.py \
+  dry_run:=false calibrated:=true auto_start:=false \
+  sensors_ready_timeout_sec:=0.75
 ros2 service call /standalone_docking/start std_srvs/srv/Trigger '{}'
 ```
 
@@ -116,7 +120,7 @@ CAN、IMU 或启用的前轮反馈过期后停止发布新位姿并锁定停止�
 
 独立模式的平移里程计仍来自底盘 CAN：有符号轮速能处理主车速字段报零或空挡制动时失去方向的问题，但不能独立发现所有车速及轮速同时误报零的故障，也不能替代外部定位对停车状态的独立校验。实际轮径、低速反馈、制动与停车仍需现场确认。
 
-如硬件驱动已经单独运行，可以设置 `start_chassis:=false start_imu:=false start_rear_lidar:=false`；若也已有同一雷达静态 TF，加 `publish_rear_tf:=false`。仍需确保没有其他定位节点发布 `base_link` 的父变换。独立 Mux 不接普通 `/cmd_vel`；测试客户端检测到多个 `/ecu` 发布者会停止测试，但不能阻止其他进程直接控制底盘，应先关闭重复控制链。
+生产默认 `start_chassis:=false start_imu:=false start_rear_lidar:=false publish_rear_tf:=false`，复用常驻基础传感器。只有完全隔离的台架环境才显式改为 `true`。独立 Mux 不接普通 `/cmd_vel`；转换节点在创建 `/ecu` 发布器之前获取全局原子锁，已有正式导航或其他测试控制链时本launch会整体退出。
 
 运动中若目标观测暂时无效或质量不足，控制器立即输出零速并保持当前控制权，等待后雷达重新连续识别稳定；实测车速和角速度都低于停车门限并持续 0.5 秒后才恢复闭环。默认最多等待 `observation_reacquire_timeout: 2.00` 秒，超时即失败停车，不使用陈旧目标位姿继续倒车。保持期间继续检查局部里程、里程突跳及行程上限。该时间是软件保护上限，尚未完成实车验证；单次测试只运行一次，故失败后仍需人工移回 P0 再启动。
 

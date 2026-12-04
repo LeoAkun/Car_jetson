@@ -6,13 +6,20 @@
 
 from launch import LaunchDescription
 from launch_ros.actions import Node
-from launch.actions import DeclareLaunchArgument, EmitEvent, RegisterEventHandler
+from launch.actions import (
+    DeclareLaunchArgument,
+    EmitEvent,
+    ExecuteProcess,
+    RegisterEventHandler,
+)
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
-from launch_ros.substitutions import FindPackageShare
+from launch.substitutions import (
+    FindExecutable,
+    LaunchConfiguration,
+    PathJoinSubstitution,
+)
 from ament_index_python.packages import get_package_share_directory
-import os
 
 
 def generate_launch_description():
@@ -30,6 +37,69 @@ def generate_launch_description():
         'nav_config',
         default_value=PathJoinSubstitution([pkg_dir, 'config', 'navigation_config.yaml']),
         description='导航配置文件路径'
+    )
+
+    traffic_light_config_arg = DeclareLaunchArgument(
+        'traffic_light_config',
+        default_value=PathJoinSubstitution([pkg_dir, 'config', 'traffic_light.yaml']),
+        description='红绿灯相机发送端配置文件路径'
+    )
+
+    traffic_light_source_dir_arg = DeclareLaunchArgument(
+        'traffic_light_source_dir',
+        default_value=(
+            '/home/akun/workspace/Car_jetson/'
+            'traficclight/traffic-light-main'
+        ),
+        description='包含 traffic_light_stream Python 包的源码目录'
+    )
+
+    # 相机发送端是 launch 直接托管的本机普通进程。cwd 使 Python 从指定的
+    # traffic-light 源码目录导入正式 camera_sender；退出整套 launch 时它也会
+    # 收到终止信号。这里不包含任何到 .150 的 SSH 控制命令。
+    camera_sender_process = ExecuteProcess(
+        cmd=[
+            FindExecutable(name='python3'),
+            '-m',
+            'traffic_light_stream.camera_sender',
+            '--config',
+            LaunchConfiguration('traffic_light_config'),
+        ],
+        cwd=LaunchConfiguration('traffic_light_source_dir'),
+        output='screen',
+        emulate_tty=True,
+    )
+
+    camera_sender_exit_guard = RegisterEventHandler(
+        OnProcessExit(
+            target_action=camera_sender_process,
+            on_exit=[
+                EmitEvent(event=Shutdown(
+                    reason='camera_sender exited; traffic-light video unavailable'))
+            ],
+        )
+    )
+
+    # 红绿灯识别结果 TCP -> ROS 2 bridge。网络断开由节点内部自动重连；
+    # bridge 进程退出则关闭整套 launch，避免导航继续使用最后一次灯态。
+    traffic_light_bridge_node = Node(
+        package='multi_map_navigation',
+        executable='traffic_light_bridge',
+        name='traffic_light_bridge',
+        output='screen',
+        parameters=[LaunchConfiguration('nav_config')],
+        emulate_tty=True
+    )
+
+    traffic_light_bridge_exit_guard = RegisterEventHandler(
+        OnProcessExit(
+            target_action=traffic_light_bridge_node,
+            on_exit=[
+                EmitEvent(event=Shutdown(
+                    reason='traffic_light_bridge exited; '
+                           'traffic-light state unavailable'))
+            ],
+        )
     )
 
     # MQTT任务接收器节点
@@ -144,6 +214,12 @@ def generate_launch_description():
     return LaunchDescription([
         mqtt_config_arg,
         nav_config_arg,
+        traffic_light_config_arg,
+        traffic_light_source_dir_arg,
+        camera_sender_exit_guard,
+        camera_sender_process,
+        traffic_light_bridge_exit_guard,
+        traffic_light_bridge_node,
         map_odom_authority_exit_guard,
         map_odom_authority_node,
         process_manager_exit_guard,
@@ -155,5 +231,4 @@ def generate_launch_description():
         navigation_manager_exit_guard,
         navigation_manager_node,
         map_switch_controller_node,
-        
     ])

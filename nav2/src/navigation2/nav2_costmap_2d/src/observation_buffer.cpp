@@ -233,4 +233,11 @@ void ObservationBuffer::resetLastUpdated()
 {
   last_updated_ = clock_->now();
 }
+
+void ObservationBuffer::clearObservations()
+{
+  std::lock_guard<std::recursive_mutex> lock(lock_);
+  observation_list_.clear();
+  last_updated_ = clock_->now();
+}
 }  // namespace nav2_costmap_2d

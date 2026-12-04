@@ -13,6 +13,7 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/systemd', glob('systemd/*.service')),
 
     ],
     install_requires=['setuptools'],
@@ -28,6 +29,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'sensor_health_monitor = launch_real.sensor_health_monitor:main',
         ],
     },
 )

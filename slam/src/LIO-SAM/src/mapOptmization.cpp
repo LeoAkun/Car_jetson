@@ -5,6 +5,7 @@
 #include "lio_sam/srv/save_map.hpp"
 #include <rclcpp_components/node_factory_template.hpp>
 #include <multi_map_navigation_msgs/msg/lio_correction_event.hpp>
+#include <multi_map_navigation_msgs/msg/lio_mapping_pose.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <atomic>
 #include <chrono>
@@ -85,6 +86,8 @@ public:
     rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pubLoopConstraintEdge;
     rclcpp::Publisher<multi_map_navigation_msgs::msg::LioCorrectionEvent>::SharedPtr
         pubRawCorrectionEvent;
+    rclcpp::Publisher<multi_map_navigation_msgs::msg::LioMappingPose>::SharedPtr
+        pubMappingPoseWithIdentity;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubLocalizationFault;
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr pubPipelineTiming;
     bool enablePipelineTiming = false;
@@ -206,11 +209,12 @@ public:
     int consecutiveScanRejects = 0;
     int consecutiveDegenerateScans = 0;
     double scanPredictionOnlyStartTime = -1.0;
+    bool scanRejectStreakTimeoutOnly = true;
     int scanRejectFaultMinCount = 3;
     double scanPredictionGraceSec = 0.5;
     double scanPredictionHardLimitSec = 1.0;
-    double scanToMapTimeBudgetMs = 75.0;
-    int scanToMapMaxIterations = 12;
+    double scanToMapTimeBudgetMs = 120.0;
+    int scanToMapMaxIterations = 20;
     int scanToMapNoImprovementLimit = 5;
     double scanToMapMinRelativeImprovement = 0.001;
     double scanToMapNoImprovementResidualThreshold = 0.1;
@@ -266,9 +270,9 @@ public:
         get_parameter("scanPredictionGraceSec", scanPredictionGraceSec);
         declare_parameter("scanPredictionHardLimitSec", 1.0);
         get_parameter("scanPredictionHardLimitSec", scanPredictionHardLimitSec);
-        declare_parameter("scanToMapTimeBudgetMs", 75.0);
+        declare_parameter("scanToMapTimeBudgetMs", 120.0);
         get_parameter("scanToMapTimeBudgetMs", scanToMapTimeBudgetMs);
-        declare_parameter("scanToMapMaxIterations", 12);
+        declare_parameter("scanToMapMaxIterations", 20);
         get_parameter("scanToMapMaxIterations", scanToMapMaxIterations);
         declare_parameter("scanToMapNoImprovementLimit", 5);
         get_parameter(
@@ -306,6 +310,10 @@ public:
         pubLaserOdometryGlobal = create_publisher<nav_msgs::msg::Odometry>("lio_sam/mapping/odometry", qos); // 发布激光里程计
         pubLaserOdometryIncremental = create_publisher<nav_msgs::msg::Odometry>(
             "lio_sam/mapping/odometry_incremental", qos);
+        pubMappingPoseWithIdentity =
+            create_publisher<multi_map_navigation_msgs::msg::LioMappingPose>(
+                "lio_sam/mapping/pose_with_identity",
+                rclcpp::QoS(rclcpp::KeepLast(1)).best_effort());
         pubRawCorrectionEvent =
             create_publisher<multi_map_navigation_msgs::msg::LioCorrectionEvent>(
                 "lio_sam/mapping/correction_event", rclcpp::QoS(100).reliable());
@@ -815,9 +823,18 @@ public:
             {
                 consecutiveScanRejects = 0;
                 scanPredictionOnlyStartTime = -1.0;
+                scanRejectStreakTimeoutOnly = true;
             }
             else
             {
+                const bool currentIsTimeout =
+                    scanOptimizationResult.status ==
+                    lio_sam::ScanOptimizationStatus::TIMEOUT;
+                scanRejectStreakTimeoutOnly =
+                    lio_sam::updateScanRejectStreakTimeoutOnly(
+                        scanRejectStreakTimeoutOnly,
+                        consecutiveScanRejects,
+                        currentIsTimeout);
                 ++consecutiveScanRejects;
                 if (scanPredictionOnlyStartTime < 0.0)
                     scanPredictionOnlyStartTime = timeLaserInfoCur;
@@ -827,11 +844,16 @@ public:
             consecutiveDegenerateScans =
                 scanDecision.accepted && scanDiagnostic.degenerate ?
                 consecutiveDegenerateScans + 1 : 0;
-            const bool rejectionFault =
-                scanDecision.counts_as_rejection &&
-                ((consecutiveScanRejects >= scanRejectFaultMinCount &&
-                  predictionOnlyDuration >= scanPredictionGraceSec) ||
-                 predictionOnlyDuration >= scanPredictionHardLimitSec);
+            const auto rejectionFaultDecision =
+                lio_sam::evaluateScanRejectionFault(
+                    scanDecision.counts_as_rejection,
+                    scanRejectStreakTimeoutOnly,
+                    consecutiveScanRejects,
+                    predictionOnlyDuration,
+                    scanRejectFaultMinCount,
+                    scanPredictionGraceSec,
+                    scanPredictionHardLimitSec);
+            const bool rejectionFault = rejectionFaultDecision.fault;
             const bool degeneracyFault = consecutiveDegenerateScans >= 3;
             if (!scanFaultLatched && (rejectionFault || degeneracyFault))
             {
@@ -842,6 +864,8 @@ public:
                     std::to_string(consecutiveScanRejects) +
                     "; prediction_only_sec=" +
                     std::to_string(predictionOnlyDuration) +
+                    "; timeout_only=" +
+                    (scanRejectStreakTimeoutOnly ? "true" : "false") +
                     "; consecutive_degenerate=" +
                     std::to_string(consecutiveDegenerateScans);
                 pubLocalizationFault->publish(fault);
@@ -2211,25 +2235,20 @@ public:
                         lastTranslationStep, lastRotationStep,
                         improvementTracker.noImprovementIterations(), isDegenerate});
                 }
-                if (timeBudgetExceeded())
-                {
-                    finishOptimization(
-                        lio_sam::ScanOptimizationStatus::TIMEOUT);
-                    return;
-                }
                 if (stepStatus == LmStepStatus::CONVERGED)
                 {
                     // Only a converged scan is allowed to blend IMU attitude
                     // and pass through the mapping pose constraints.
                     transformUpdate();
-                    if (timeBudgetExceeded())
-                    {
-                        finishOptimization(
-                            lio_sam::ScanOptimizationStatus::TIMEOUT);
-                        return;
-                    }
                     finishOptimization(
                         lio_sam::ScanOptimizationStatus::CONVERGED);
+                    return;
+                }
+                if (stepStatus == LmStepStatus::NUMERIC_FAILURE)
+                {
+                    finishOptimization(
+                        lio_sam::ScanOptimizationStatus::NUMERIC_FAILURE);
+                    isDegenerate = true;
                     return;
                 }
                 if (stepStatus == LmStepStatus::INSUFFICIENT)
@@ -2238,11 +2257,10 @@ public:
                         lio_sam::ScanOptimizationStatus::INSUFFICIENT);
                     return;
                 }
-                if (stepStatus == LmStepStatus::NUMERIC_FAILURE)
+                if (timeBudgetExceeded())
                 {
                     finishOptimization(
-                        lio_sam::ScanOptimizationStatus::NUMERIC_FAILURE);
-                    isDegenerate = true;
+                        lio_sam::ScanOptimizationStatus::TIMEOUT);
                     return;
                 }
             }
@@ -2741,6 +2759,15 @@ public:
         laserOdometryROS.pose.covariance[0] =
             (isDegenerate || !scanAccepted) ? 1.0 : 0.0;
         pubLaserOdometryGlobal->publish(laserOdometryROS);
+
+        multi_map_navigation_msgs::msg::LioMappingPose mappingPose;
+        mappingPose.header.stamp = timeLaserInfoStamp;
+        mappingPose.header.frame_id = mappingFrame;
+        mappingPose.child_frame_id = lidarFrame;
+        mappingPose.instance_id = lioInstanceId;
+        mappingPose.generation = lioGeneration;
+        mappingPose.pose = laserOdometryROS.pose.pose;
+        pubMappingPoseWithIdentity->publish(mappingPose);
 
         // Publish odometry for ROS (incremental)
         static bool lastIncreOdomPubFlag = false;

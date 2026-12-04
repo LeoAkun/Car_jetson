@@ -455,6 +455,114 @@ TEST_F(TestNode, testDynParamsSetObstacle)
   costmap->on_shutdown(rclcpp_lifecycle::State());
 }
 
+TEST_F(TestNode, testPotholeLayerToggleClearsOnlyObservedRegions)
+{
+  tf2_ros::Buffer tf(node_->get_clock());
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(100, 100, 0.1, -5.0, -5.0);
+
+  auto regular_layer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  regular_layer->initialize(&layers, "regular", &tf, node_, nullptr);
+  layers.addPlugin(regular_layer);
+  auto pothole_layer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  pothole_layer->initialize(&layers, "pothole", &tf, node_, nullptr);
+  layers.addPlugin(pothole_layer);
+  auto inflation_layer = std::make_shared<nav2_costmap_2d::InflationLayer>();
+  inflation_layer->initialize(&layers, "inflation", &tf, node_, nullptr);
+  layers.addPlugin(inflation_layer);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole.clear_on_toggle", true)).successful);
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole.footprint_clearing_enabled", false)).successful);
+
+  addObservation(
+    regular_layer, 3.05, 3.05, MAX_Z / 2, 3.0, 3.0, MAX_Z / 2,
+    true, false);
+  addObservation(
+    pothole_layer, 0.55, 0.55, MAX_Z / 2, 0.0, 0.0, MAX_Z / 2,
+    true, false);
+  layers.updateMap(0.0, 0.0, 0.0);
+
+  unsigned int pothole_mx, pothole_my, regular_mx, regular_my, inflated_mx, inflated_my;
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(0.55, 0.55, pothole_mx, pothole_my));
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(3.05, 3.05, regular_mx, regular_my));
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(1.05, 0.55, inflated_mx, inflated_my));
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(pothole_mx, pothole_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(regular_mx, regular_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+  EXPECT_GT(
+    layers.getCostmap()->getCost(inflated_mx, inflated_my),
+    nav2_costmap_2d::FREE_SPACE);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole.enabled", false)).successful);
+  layers.updateMap(0.0, 0.0, 0.0);
+
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(pothole_mx, pothole_my),
+    nav2_costmap_2d::FREE_SPACE);
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(inflated_mx, inflated_my),
+    nav2_costmap_2d::FREE_SPACE);
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(regular_mx, regular_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole.enabled", true)).successful);
+  addObservation(
+    pothole_layer, -0.55, -0.55, MAX_Z / 2, 0.0, 0.0, MAX_Z / 2,
+    true, false);
+  layers.updateMap(0.0, 0.0, 0.0);
+  unsigned int fresh_mx, fresh_my;
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(-0.55, -0.55, fresh_mx, fresh_my));
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(fresh_mx, fresh_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+TEST_F(TestNode, testPotholeFreeRayDoesNotTurnUnknownMasterCellsFree)
+{
+  tf2_ros::Buffer tf(node_->get_clock());
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, true);
+  layers.resizeMap(100, 100, 0.1, -5.0, -5.0);
+  auto pothole_layer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  pothole_layer->initialize(&layers, "pothole_unknown", &tf, node_, nullptr);
+  layers.addPlugin(pothole_layer);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole_unknown.preserve_unknown_on_free", true)).successful);
+  addObservation(
+    pothole_layer, 2.0, 0.0, 0.0, 0.0, 0.0, MAX_Z,
+    false, true, 3.0, 0.0, 3.0, 0.0);
+  layers.updateMap(0.0, 0.0, 0.0);
+
+  unsigned int unknown_mx, unknown_my;
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(1.0, 0.0, unknown_mx, unknown_my));
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(unknown_mx, unknown_my),
+    nav2_costmap_2d::NO_INFORMATION);
+
+  addObservation(
+    pothole_layer, 1.0, 1.0, MAX_Z / 2, 0.0, 0.0, MAX_Z / 2,
+    true, false);
+  layers.updateMap(0.0, 0.0, 0.0);
+  unsigned int lethal_mx, lethal_my;
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(1.0, 1.0, lethal_mx, lethal_my));
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(lethal_mx, lethal_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
 /**
  * Test dynamic parameter setting of voxel layer
  */

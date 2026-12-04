@@ -18,6 +18,7 @@ import psutil
 import rclpy
 from lifecycle_msgs.msg import State, Transition
 from lifecycle_msgs.srv import ChangeState, GetState
+from rcl_interfaces.srv import SetParameters
 from rclpy.callback_groups import (
     MutuallyExclusiveCallbackGroup,
     ReentrantCallbackGroup,
@@ -25,9 +26,9 @@ from rclpy.callback_groups import (
 from rclpy.node import Node
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from std_msgs.msg import String
+from rclpy.parameter import Parameter
+from std_msgs.msg import Bool, String
 from multi_map_navigation_msgs.msg import (
-    LioCorrectionEvent,
     LioReadiness,
     LocalizationSession,
 )
@@ -67,20 +68,26 @@ class ProcessManagerNode(Node):
         self.health_failure_threshold = pm_params.get('health_failure_threshold', 3)
         self.liosam_recovery_grace_sec = max(
             0.0, float(pm_params.get('liosam_recovery_grace_sec', 5.0)))
-        self.liosam_stable_correction_count_required = max(
-            1, int(pm_params.get('liosam_stable_correction_count', 10)))
-        self.liosam_stable_translation_m = max(
-            0.0, float(pm_params.get(
-                'liosam_stable_translation_m', 0.05)))
-        self.liosam_stable_yaw_rad = math.radians(max(
-            0.0, float(pm_params.get('liosam_stable_yaw_deg', 1.0))))
         self.lifecycle_query_timeout = pm_params.get('lifecycle_query_timeout', 1.0)
         self.shutdown_timeout = pm_params.get('shutdown_timeout', 10.0)
+        self.sensors_ready_timeout_sec = float(
+            pm_params.get('sensors_ready_timeout_sec', 0.75))
+        if self.sensors_ready_timeout_sec <= 0.0:
+            raise ValueError('sensors_ready_timeout_sec must be positive')
+        self.pothole_ready_timeout_sec = float(
+            pm_params.get('pothole_ready_timeout_sec', 0.75))
+        if (not math.isfinite(self.pothole_ready_timeout_sec) or
+                self.pothole_ready_timeout_sec <= 0.0):
+            raise ValueError('pothole_ready_timeout_sec must be positive')
 
         self.required_process_patterns = {
             'navigation2': tuple(pm_params.get(
                 'navigation2_required_processes',
-                ['component_container_isolated'])),
+                [
+                    'component_container_isolated',
+                    '/lib/charging_dock/command_mux',
+                    '/lib/cmdvel_2_ecu/cmdvel_2_ecu',
+                ])),
             'liosam': tuple(pm_params.get(
                 'liosam_required_processes',
                 [
@@ -104,6 +111,8 @@ class ProcessManagerNode(Node):
                     '/map_server',
                     '/lifecycle_manager_navigation',
                     '/lifecycle_manager_localization',
+                    '/command_mux',
+                    '/cmdvel_to_ecu',
                 ])),
             'liosam': tuple(pm_params.get(
                 'liosam_required_nodes',
@@ -168,9 +177,21 @@ class ProcessManagerNode(Node):
         self.liosam_ready = False
         self.liosam_ever_ready = False
         self.liosam_not_ready_since = None
-        self.liosam_stable_correction_count = 0
-        self.liosam_stability_ready = False
-        self.liosam_last_correction_epoch = 0
+        self.sensors_ready_value = False
+        self.sensors_ready_received_monotonic = None
+        self.sensor_fault_reported_generation = None
+        self.pothole_ready_value = False
+        self.pothole_ready_received_monotonic = None
+        self.pothole_layer_desired = False
+        self.pothole_layer_applied = {
+            '/local_costmap/local_costmap': None,
+            '/global_costmap/global_costmap': None,
+        }
+        self.pothole_layer_inflight = {
+            '/local_costmap/local_costmap': None,
+            '/global_costmap/global_costmap': None,
+        }
+        self.enforce_ecu_publisher_health = True
 
         # One reliable writer publishes readiness transitions in order. Keep
         # this callback serialized so executor scheduling cannot apply an older
@@ -186,16 +207,25 @@ class ProcessManagerNode(Node):
             ready_qos,
             callback_group=self.liosam_ready_callback_group,
         )
-        correction_qos = QoSProfile(depth=100)
-        correction_qos.reliability = ReliabilityPolicy.RELIABLE
-        self.liosam_correction_sub = self.create_subscription(
-            LioCorrectionEvent,
-            '/lio_sam/correction_event',
-            self.liosam_correction_callback,
-            correction_qos,
-            callback_group=self.liosam_ready_callback_group,
-        )
-
+        sensors_qos = QoSProfile(depth=1)
+        sensors_qos.reliability = ReliabilityPolicy.RELIABLE
+        sensors_qos.durability = DurabilityPolicy.VOLATILE
+        self.sensors_ready_sub = self.create_subscription(
+            Bool, '/sensors_ready', self.sensors_ready_callback, sensors_qos)
+        self.pothole_health_callback_group = MutuallyExclusiveCallbackGroup()
+        self.pothole_ready_sub = self.create_subscription(
+            Bool, '/pothole_navigation_ready',
+            self.pothole_ready_callback, sensors_qos,
+            callback_group=self.pothole_health_callback_group)
+        self.pothole_costmap_clients = {
+            node_name: self.create_client(
+                SetParameters, f'{node_name.rstrip("/")}/set_parameters',
+                callback_group=self.pothole_health_callback_group)
+            for node_name in (
+                '/local_costmap/local_costmap',
+                '/global_costmap/global_costmap',
+            )
+        }
         self.lifecycle_callback_group = ReentrantCallbackGroup()
         self.lifecycle_clients = {
             node_name: self.create_client(
@@ -265,8 +295,145 @@ class ProcessManagerNode(Node):
             self.health_check_callback,
             callback_group=self.health_callback_group,
         )
+        self.pothole_health_timer = self.create_timer(
+            min(0.2, self.pothole_ready_timeout_sec / 2.0),
+            self.pothole_layer_health_check_callback,
+            callback_group=self.pothole_health_callback_group,
+        )
 
         self.get_logger().info('进程管理器节点已初始化')
+
+    def sensors_ready_callback(self, message: Bool):
+        self.sensors_ready_value = bool(message.data)
+        self.sensors_ready_received_monotonic = time.monotonic()
+
+    def sensors_ready_now(self):
+        received = getattr(self, 'sensors_ready_received_monotonic', None)
+        if received is None:
+            return False, '尚未收到 /sensors_ready 心跳'
+        age = time.monotonic() - received
+        timeout = float(getattr(self, 'sensors_ready_timeout_sec', 0.75))
+        if age < 0.0 or age > timeout:
+            return False, f'/sensors_ready 心跳超时: age={age:.2f}s'
+        if not getattr(self, 'sensors_ready_value', False):
+            return False, '/sensors_ready 报告基础传感器不可用'
+        return True, ''
+
+    def _reset_pothole_readiness_for_generation(self):
+        """Discard old readiness so only the new launch can enable the layer."""
+        self.pothole_ready_value = False
+        self.pothole_ready_received_monotonic = None
+        self.pothole_layer_desired = False
+        for node_name in getattr(self, 'pothole_layer_applied', {}):
+            self.pothole_layer_applied[node_name] = None
+        for node_name in getattr(self, 'pothole_layer_inflight', {}):
+            self.pothole_layer_inflight[node_name] = None
+
+    def pothole_ready_callback(self, message: Bool):
+        self.pothole_ready_value = bool(message.data)
+        self.pothole_ready_received_monotonic = time.monotonic()
+        self.pothole_layer_health_check_callback()
+
+    def pothole_layer_health_check_callback(self):
+        """Enable/disable only the optional costmap layers; never fail Nav2."""
+        self._ensure_process_tracking()
+        with self.process_lifecycle_lock:
+            generation = self.process_generations.get('navigation2')
+            state = self.process_states.get('navigation2')
+            navigation_active = (
+                generation is not None and
+                state in ('STARTING', 'HEALTHY', 'DEGRADED'))
+            ready_value = self.pothole_ready_value
+            received = self.pothole_ready_received_monotonic
+
+        fresh_ready = bool(
+            navigation_active and ready_value and received is not None and
+            0.0 <= time.monotonic() - received <= self.pothole_ready_timeout_sec)
+        if fresh_ready != getattr(self, 'pothole_layer_desired', False):
+            self.pothole_layer_desired = fresh_ready
+            self.get_logger().info(
+                '坑洞 costmap 图层切换为启用' if fresh_ready else
+                '坑洞 costmap 图层切换为禁用（ready=false/超时/无导航任务）')
+
+        self._sync_pothole_costmap_layers()
+
+    def _sync_pothole_costmap_layers(self):
+        desired = bool(getattr(self, 'pothole_layer_desired', False))
+        clients = getattr(self, 'pothole_costmap_clients', {})
+        inflight = getattr(self, 'pothole_layer_inflight', {})
+        applied = getattr(self, 'pothole_layer_applied', {})
+        for node_name, client in clients.items():
+            if inflight.get(node_name) is not None:
+                continue
+            if applied.get(node_name) is desired:
+                continue
+            if not client.service_is_ready():
+                continue
+
+            parameter = Parameter(
+                'pothole_layer.enabled',
+                Parameter.Type.BOOL,
+                value=desired,
+            )
+            request = SetParameters.Request()
+            request.parameters = [parameter.to_parameter_msg()]
+            try:
+                future = client.call_async(request)
+            except Exception as exc:
+                self.get_logger().warning(
+                    f'{node_name} 坑洞图层参数请求失败，将重试: {exc}')
+                continue
+            inflight[node_name] = desired
+            future.add_done_callback(
+                lambda completed, name=node_name, requested=desired:
+                self._pothole_layer_parameter_done(name, requested, completed))
+
+    def _pothole_layer_parameter_done(self, node_name, requested, future):
+        inflight = getattr(self, 'pothole_layer_inflight', {})
+        applied = getattr(self, 'pothole_layer_applied', {})
+        inflight[node_name] = None
+        try:
+            response = future.result()
+            results = list(response.results)
+            success = bool(results) and all(item.successful for item in results)
+            if success:
+                applied[node_name] = requested
+            else:
+                reason = '; '.join(item.reason for item in results)
+                self.get_logger().warning(
+                    f'{node_name} 未接受坑洞图层参数，将重试: {reason}')
+        except Exception as exc:
+            self.get_logger().warning(
+                f'{node_name} 坑洞图层参数响应失败，将重试: {exc}')
+        self._sync_pothole_costmap_layers()
+
+    def _sensor_start_gate(self, process_name: str) -> bool:
+        ready, reason = self.sensors_ready_now()
+        if ready:
+            return True
+        message = f'拒绝启动 {process_name}: {reason}'
+        self.get_logger().error(message)
+        self._ensure_process_tracking()
+        with self.process_lifecycle_lock:
+            self.process_states[process_name] = 'FAILED'
+            self.health_failures[process_name] = 1
+            self.fault_reasons[process_name] = message
+        return False
+
+    def _mark_sensor_start_failed(
+        self, process_name: str, expected_generation, reason: str
+    ):
+        """Record a startup gate failure without publishing a task fault."""
+        self._ensure_process_tracking()
+        with self.process_lifecycle_lock:
+            if (expected_generation is not None and
+                    self.process_generations.get(process_name) !=
+                    expected_generation):
+                return
+            self.process_states[process_name] = 'FAILED'
+            self.health_failures[process_name] = 1
+            self.fault_reasons[process_name] = reason
+        self.get_logger().error(reason)
 
     def _acquire_manager_instance_lock(self):
         """Allow only one process manager to own navigation subprocesses."""
@@ -310,59 +477,7 @@ class ProcessManagerNode(Node):
             elif (getattr(self, 'liosam_ever_ready', False) and
                   getattr(self, 'liosam_not_ready_since', None) is None):
                 self.liosam_not_ready_since = time.monotonic()
-            if not ready:
-                self.liosam_stable_correction_count = 0
-                self.liosam_stability_ready = False
-                self.liosam_last_correction_epoch = 0
             self.liosam_ready = ready
-
-    def liosam_correction_callback(self, message: LioCorrectionEvent):
-        """Require consecutive trustworthy scan corrections before Nav2 starts."""
-        self._ensure_process_tracking()
-        with self.process_lifecycle_lock:
-            if ('liosam' not in self.processes or
-                    self.process_states.get('liosam') in
-                    ('STOPPING', 'STOPPED', 'FAILED')):
-                return
-            expected_instance_id = self.process_instance_ids.get('liosam')
-            expected_generation = self.process_generations.get('liosam')
-            if (not expected_instance_id or
-                    message.instance_id != expected_instance_id or
-                    int(message.generation) != expected_generation):
-                return
-            if message.source != LioCorrectionEvent.SOURCE_SCAN_TO_MAP:
-                return
-            epoch = int(message.correction_epoch)
-            if epoch <= self.liosam_last_correction_epoch:
-                return
-            self.liosam_last_correction_epoch = epoch
-
-            # Runtime localization faults remain the responsibility of the
-            # correction/fault path. Once startup stability is proven, a
-            # single later medium correction must not make process health flap.
-            if self.liosam_stability_ready:
-                return
-
-            stable = (
-                bool(message.accepted)
-                and not bool(message.degenerate)
-                and abs(float(message.translation_residual)) <=
-                self.liosam_stable_translation_m
-                and abs(float(message.yaw_residual)) <=
-                self.liosam_stable_yaw_rad
-            )
-            if not stable:
-                self.liosam_stable_correction_count = 0
-                return
-
-            self.liosam_stable_correction_count += 1
-            if (self.liosam_stable_correction_count >=
-                    self.liosam_stable_correction_count_required):
-                self.liosam_stability_ready = True
-                self.get_logger().info(
-                    'LIO-SAM扫描匹配稳定门槛已满足: '
-                    f'{self.liosam_stable_correction_count}/'
-                    f'{self.liosam_stable_correction_count_required}')
 
     def _populate_existing_start_response(
         self, process_name: str, map_name: str, response
@@ -699,21 +814,19 @@ class ProcessManagerNode(Node):
             self.fault_reasons = {}
         if not hasattr(self, 'confirmed_healthy_processes'):
             self.confirmed_healthy_processes = set()
+        if not hasattr(self, 'pothole_ready_value'):
+            self.pothole_ready_value = False
+        if not hasattr(self, 'pothole_ready_received_monotonic'):
+            self.pothole_ready_received_monotonic = None
+        if not hasattr(self, 'pothole_layer_desired'):
+            self.pothole_layer_desired = False
+        if not hasattr(self, 'pothole_layer_applied'):
+            self.pothole_layer_applied = {}
+        if not hasattr(self, 'pothole_layer_inflight'):
+            self.pothole_layer_inflight = {}
         if not hasattr(self, 'external_process_guard_enabled'):
             # Unit-test instances created with __new__ opt in explicitly.
             self.external_process_guard_enabled = False
-        if not hasattr(self, 'liosam_stable_correction_count_required'):
-            self.liosam_stable_correction_count_required = 10
-        if not hasattr(self, 'liosam_stable_translation_m'):
-            self.liosam_stable_translation_m = 0.05
-        if not hasattr(self, 'liosam_stable_yaw_rad'):
-            self.liosam_stable_yaw_rad = math.radians(1.0)
-        if not hasattr(self, 'liosam_stable_correction_count'):
-            self.liosam_stable_correction_count = 0
-        if not hasattr(self, 'liosam_stability_ready'):
-            self.liosam_stability_ready = False
-        if not hasattr(self, 'liosam_last_correction_epoch'):
-            self.liosam_last_correction_epoch = 0
 
     def _instance_matches_locked(
         self, process_name: str, expected_process=None,
@@ -746,6 +859,8 @@ class ProcessManagerNode(Node):
             self.process_states[process_name] = 'STARTING'
             self.health_failures[process_name] = 0
             self.fault_reasons.pop(process_name, None)
+            if process_name == 'navigation2':
+                self._reset_pothole_readiness_for_generation()
             return generation
 
     def begin_shutdown(self):
@@ -817,6 +932,22 @@ class ProcessManagerNode(Node):
         if cancel_event is None:
             return False
         return not cancel_event.wait(timeout)
+
+    def _wait_for_sensor_guarded_delay(
+        self, process_name: str, expected_generation, timeout: float
+    ) -> tuple[bool, str]:
+        """Wait in short cancel polls while independently checking sensors."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            sensors_ready, sensor_reason = self.sensors_ready_now()
+            if not sensors_ready:
+                return False, sensor_reason
+            remaining = deadline - time.monotonic()
+            if remaining <= 0.0:
+                return True, ''
+            if not self._wait_for_start_poll(
+                    process_name, expected_generation, min(0.25, remaining)):
+                return False, ''
 
     @staticmethod
     def _command_matches_process(process_name: str, command: str) -> bool:
@@ -999,6 +1130,11 @@ class ProcessManagerNode(Node):
                 self._lifecycle_generation_counter += 1
                 generation = self._lifecycle_generation_counter
 
+            if process_name == 'navigation2':
+                # Reset before Popen: a new bridge cannot inherit the prior
+                # generation's ready=True in ProcessManager's cache.
+                self._reset_pothole_readiness_for_generation()
+
             instance_id = ''
             if process_name == 'liosam':
                 instance_id = uuid.uuid4().hex
@@ -1136,6 +1272,9 @@ class ProcessManagerNode(Node):
                 client, request, min(deadline, time.monotonic() + timeout), cancelled)
 
         while time.monotonic() < deadline and not cancelled():
+            sensors_ready, sensor_reason = self.sensors_ready_now()
+            if not sensors_ready:
+                return False, f'重定位启动期间传感器失效: {sensor_reason}'
             readiness = call(
                 self.relocalization_readiness_client,
                 GetLocalizationReadiness.Request(), 1.0)
@@ -1189,6 +1328,9 @@ class ProcessManagerNode(Node):
         generation = None
         try:
             self.get_logger().info(f'正在为地图启动重定位: {map_name}')
+
+            if not self._sensor_start_gate('re_localization'):
+                return False
 
             self._ensure_process_tracking()
             with self.process_lifecycle_lock:
@@ -1307,6 +1449,8 @@ class ProcessManagerNode(Node):
         relocalization_generation = None
         try:
             self._ensure_process_tracking()
+            if not self._sensor_start_gate('nav2_init_pose'):
+                return False
             with self.process_lifecycle_lock:
                 relocalization_process = self.processes.get(
                     're_localization')
@@ -1408,9 +1552,30 @@ class ProcessManagerNode(Node):
                     generation,
                 )
                 return False
-            if not self._wait_for_start_poll(
-                    'nav2_init_pose', generation, self.startup_delay):
-                self.get_logger().info('nav2_init_pose启动已被关闭请求取消')
+            delay_complete, sensor_reason = self._wait_for_sensor_guarded_delay(
+                'nav2_init_pose', generation, self.startup_delay)
+            if not delay_complete:
+                if self._start_was_cancelled(
+                        'nav2_init_pose', generation):
+                    self.get_logger().info(
+                        'nav2_init_pose启动已被关闭请求取消')
+                    return False
+                self._rollback_failed_launch(
+                    'nav2_init_pose',
+                    f'nav2_init_pose启动期间传感器失效: {sensor_reason}',
+                    process,
+                    generation,
+                )
+                return False
+
+            sensors_ready, sensor_reason = self.sensors_ready_now()
+            if not sensors_ready:
+                self._rollback_failed_launch(
+                    'nav2_init_pose',
+                    f'nav2_init_pose启动期间传感器失效: {sensor_reason}',
+                    process,
+                    generation,
+                )
                 return False
 
             process_running = self.is_process_running(
@@ -1472,6 +1637,9 @@ class ProcessManagerNode(Node):
         try:
             self.get_logger().info('正在启动LIO-SAM')
 
+            if not self._sensor_start_gate('liosam'):
+                return False
+
             cmd = [
                 'ros2', 'launch',
                 'lio_sam',
@@ -1525,6 +1693,8 @@ class ProcessManagerNode(Node):
         try:
             self.get_logger().info(f'正在为地图启动Navigation2: {map_name}')
             self._ensure_process_tracking()
+            if not self._sensor_start_gate('navigation2'):
+                return False
 
             with self.process_lifecycle_lock:
                 liosam_process = self.processes.get('liosam')
@@ -1549,7 +1719,9 @@ class ProcessManagerNode(Node):
                 'ros2', 'launch',
                 'nav2',
                 'run.real_launch.py',
-                f'map:={self.map_dir}/{map_name}/{map_name}_clean.yaml'
+                f'map:={self.map_dir}/{map_name}/{map_name}_clean.yaml',
+                'log_level:=info',
+                f'sensors_ready_timeout_sec:={self.sensors_ready_timeout_sec}',
             ]
 
             # 【调试插桩】
@@ -1995,9 +2167,8 @@ class ProcessManagerNode(Node):
             self.liosam_ready = False
             self.liosam_ever_ready = False
             self.liosam_not_ready_since = None
-            self.liosam_stable_correction_count = 0
-            self.liosam_stability_ready = False
-            self.liosam_last_correction_epoch = 0
+        if process_name == 'navigation2':
+            self.sensor_fault_reported_generation = None
 
     def _forget_process(
         self, process_name: str, preserve_fault: bool = False,
@@ -2029,10 +2200,8 @@ class ProcessManagerNode(Node):
                 self.liosam_ready = False
                 self.liosam_ever_ready = False
                 self.liosam_not_ready_since = None
-                self.liosam_stable_correction_count = 0
-                self.liosam_stability_ready = False
-                self.liosam_last_correction_epoch = 0
             if process_name == 'navigation2':
+                self.sensor_fault_reported_generation = None
                 nav2_log = getattr(self, 'nav2_log_file', None)
                 if nav2_log is not None and not nav2_log.closed:
                     nav2_log.close()
@@ -2170,6 +2339,20 @@ class ProcessManagerNode(Node):
                 return False, f'missing ROS services: {", ".join(missing_services)}', False
 
         if process_name == 'navigation2':
+            if getattr(self, 'enforce_ecu_publisher_health', False):
+                publishers = self.get_publishers_info_by_topic('/ecu')
+                ecu_publishers = [
+                    publisher for publisher in publishers
+                    if publisher.node_name == 'cmdvel_to_ecu'
+                ]
+                if len(publishers) != 1 or len(ecu_publishers) != 1:
+                    immediate = process_name in self.confirmed_healthy_processes
+                    return (
+                        False,
+                        'expected exactly one /ecu publisher from '
+                        f'/cmdvel_to_ecu, found {len(publishers)}',
+                        immediate,
+                    )
             lifecycle_active, lifecycle_reason = self._lifecycle_nodes_active()
             if not lifecycle_active:
                 return False, lifecycle_reason, False
@@ -2179,8 +2362,6 @@ class ProcessManagerNode(Node):
                 liosam_tracked = 'liosam' in self.processes
                 liosam_state = self.process_states.get('liosam')
                 liosam_ready = getattr(self, 'liosam_ready', False)
-                liosam_stability_ready = getattr(
-                    self, 'liosam_stability_ready', False)
                 if dependency is not None:
                     dependency_name, bound_process, bound_generation = dependency
                     bound_cancel = self.process_cancel_events.get(
@@ -2208,13 +2389,6 @@ class ProcessManagerNode(Node):
                     'waiting for LIO-SAM IMU preintegration recovery',
                     False,
                 )
-            if not liosam_stability_ready:
-                return (
-                    False,
-                    'waiting for LIO-SAM stable scan corrections',
-                    False,
-                )
-
         if process_name == 'liosam' and not getattr(self, 'liosam_ready', False):
             not_ready_since = getattr(self, 'liosam_not_ready_since', None)
             if (getattr(self, 'liosam_ever_ready', False) and
@@ -2236,18 +2410,6 @@ class ProcessManagerNode(Node):
                     True,
                 )
             return False, 'IMU preintegration is not ready', False
-
-        if (process_name == 'liosam' and
-                not getattr(self, 'liosam_stability_ready', False)):
-            count = getattr(self, 'liosam_stable_correction_count', 0)
-            required = getattr(
-                self, 'liosam_stable_correction_count_required', 10)
-            return (
-                False,
-                'waiting for LIO-SAM stable scan corrections '
-                f'({count}/{required})',
-                False,
-            )
 
         return True, '', False
 
@@ -2280,13 +2442,6 @@ class ProcessManagerNode(Node):
             ) or (
                 process_name == 'navigation2' and
                 reason == 'waiting for LIO-SAM IMU preintegration recovery'
-            ) or (
-                process_name == 'liosam' and
-                reason.startswith(
-                    'waiting for LIO-SAM stable scan corrections ')
-            ) or (
-                process_name == 'navigation2' and
-                reason == 'waiting for LIO-SAM stable scan corrections'
             )
             if recovery_in_progress:
                 self.process_states[process_name] = 'DEGRADED'
@@ -2364,6 +2519,24 @@ class ProcessManagerNode(Node):
         for process_name, process, generation, state in instances:
             if state in ('STARTING', 'STOPPING', 'STOPPED'):
                 continue
+            if process_name == 'navigation2':
+                sensors_ready, sensor_reason = self.sensors_ready_now()
+                if not sensors_ready:
+                    with self.process_lifecycle_lock:
+                        if (self._instance_matches_locked(
+                                process_name, process, generation) and
+                                getattr(
+                                    self, 'sensor_fault_reported_generation',
+                                    None) !=
+                                generation):
+                            self.sensor_fault_reported_generation = generation
+                            self.process_states[process_name] = 'FAILED'
+                            self.fault_reasons[process_name] = sensor_reason
+                            message = String()
+                            message.data = (
+                                f'navigation2: 传感器健康故障: {sensor_reason}')
+                            self.fault_pub.publish(message)
+                    continue
             healthy, reason, immediate = self.probe_process_health(process_name)
             with self.process_lifecycle_lock:
                 if not self._instance_matches_locked(
@@ -2372,13 +2545,6 @@ class ProcessManagerNode(Node):
             self.update_process_health(
                 process_name, healthy, reason, immediate,
                 expected_generation=generation)
-            if self.process_states.get(process_name) == 'FAILED':
-                self.shutdown_process(
-                    process_name,
-                    preserve_fault=True,
-                    expected_process=process,
-                    expected_generation=generation,
-                )
 
     def _startup_timeout_for(self, process_name: str) -> float:
         if process_name == 'navigation2':
@@ -2484,6 +2650,12 @@ class ProcessManagerNode(Node):
                     process_name, expected_generation,
                     liosam_process, liosam_generation):
                 return False
+            sensors_ready, sensor_reason = self.sensors_ready_now()
+            if not sensors_ready:
+                self._mark_sensor_start_failed(
+                    process_name, expected_generation,
+                    f'{process_name}启动期间传感器失效: {sensor_reason}')
+                return False
 
             healthy, reason, immediate = self.probe_process_health(process_name)
             if self._start_was_cancelled(
@@ -2511,6 +2683,12 @@ class ProcessManagerNode(Node):
                 return False
 
         if self._start_was_cancelled(process_name, expected_generation):
+            return False
+        sensors_ready, sensor_reason = self.sensors_ready_now()
+        if not sensors_ready:
+            self._mark_sensor_start_failed(
+                process_name, expected_generation,
+                f'{process_name}启动期间传感器失效: {sensor_reason}')
             return False
         if self._abort_navigation2_for_liosam_failure(
                 process_name, expected_generation,

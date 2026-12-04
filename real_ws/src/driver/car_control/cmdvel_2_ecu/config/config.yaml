@@ -21,3 +21,4 @@
     brake_on_zero_command: True
     # Nav2默认要求定位ACTIVE；远程模式仅在启动命令中覆盖为False。
     require_localization: True
+    sensors_ready_timeout_sec: 0.75

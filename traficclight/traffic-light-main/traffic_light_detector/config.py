@@ -41,8 +41,8 @@ def load_config(path: Path, engine_override: Path | None = None) -> RuntimeConfi
         input_shape=tuple(map(int, payload["input_shape"])),
         output_shape=tuple(map(int, payload["output_shape"])),
     )
-    if config.class_mapping != {0: "RED", 1: "GREEN"}:
-        raise ValueError("class mapping must be exactly 0=RED, 1=GREEN")
+    if config.class_mapping != {0: "RED", 2: "GREEN"}:
+        raise ValueError("class mapping must be exactly 0=RED, 2=GREEN")
     if not 0.0 <= config.confidence_threshold <= 1.0:
         raise ValueError("confidence threshold must be between 0 and 1")
     x0, y0, x1, y1 = config.roi

@@ -28,6 +28,10 @@ def create_nodes(context):
         geometry = yaml.safe_load(stream)['relative_docking_controller']['ros__parameters']
     dry_run = _boolean(context, 'dry_run')
     calibrated = _boolean(context, 'calibrated')
+    sensors_ready_timeout = float(
+        LaunchConfiguration('sensors_ready_timeout_sec').perform(context))
+    if sensors_ready_timeout <= 0.0:
+        raise ValueError('sensors_ready_timeout_sec must be positive')
     if not dry_run and not calibrated:
         raise ValueError('Motion requires calibrated:=true after vehicle calibration')
     local, base, scan = 'dock_odom', geometry.get('base_frame', 'base_link'), geometry.get(
@@ -50,7 +54,9 @@ def create_nodes(context):
                                       'docking_max_steer_deg': 8.,
                                       'docking_ecu_speed_scale': 3.6,
                                       'docking_stop_threshold': .001,
-                                      'input_timeout_sec': .20}], output='screen'),
+                                      'input_timeout_sec': .20,
+                                      'sensors_ready_timeout_sec':
+                                      sensors_ready_timeout}], output='screen'),
         Node(package='charging_dock_standalone', executable='feedback_odometry',
              name='docking_feedback_odometry', parameters=[hardware, frames], output='screen'),
         Node(package='charging_dock_standalone', executable='standalone_docking',
@@ -93,12 +99,13 @@ def generate_launch_description():
         'dock_params': os.path.join(charging, 'config', 'relative_docking.yaml'),
         'hardware_params': os.path.join(standalone, 'config', 'hardware.yaml'),
         'dry_run': 'true', 'calibrated': 'false', 'auto_start': 'true',
-        'start_rear_lidar': 'true', 'start_imu': 'true', 'start_chassis': 'true',
-        'publish_rear_tf': 'true',
+        'start_rear_lidar': 'false', 'start_imu': 'false', 'start_chassis': 'false',
+        'publish_rear_tf': 'false',
         'rear_x': '-0.43', 'rear_y': '-0.28', 'rear_z': '0.15',
         'rear_yaw': '3.9269908169872414',
     }
     return LaunchDescription([
         *(DeclareLaunchArgument(name, default_value=value) for name, value in defaults.items()),
+        DeclareLaunchArgument('sensors_ready_timeout_sec'),
         OpaqueFunction(function=create_nodes),
     ])

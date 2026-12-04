@@ -44,6 +44,7 @@ TOPICS=(
   /odom_incremental
   /lio_sam/mapping/odometry
   /lio_sam/mapping/odometry_incremental
+  /lio_sam/mapping/pose_with_identity
   /lio_sam/mapping/correction_event
   /lio_sam/correction_event
   /lio_sam/epoch_odometry
@@ -57,7 +58,15 @@ TOPICS=(
   /tf_static
   /sensing/gnss/pose_with_covariance
   /odometry/gpsz
+  /static_map/constraint
+  /localization_session
+  /localization_result
+  /laser/scan_front
+  /laser/scan_back
   /laser/scan_merge_laser
+  /laser/scan_merge_laser_filtered
+  /local_costmap/published_footprint
+  /cmd_vel_raw
   /cmd_vel
   /cmd_vel_nav
   /plan

@@ -1,0 +1,21 @@
+pothole_nav_bridge:
+  ros__parameters:
+    use_sim_time: false
+
+    # Detector inputs. All three messages must belong to the same source frame.
+    pit_topic: /pothole_detections
+    dropoff_topic: /dropoff_detections
+    status_topic: /pothole_status
+
+    # Nav2-facing obstacle stream and periodic health heartbeat.
+    marking_topic: /pothole_nav/marking
+    clearing_topic: /pothole_nav/clearing
+    ready_topic: /pothole_navigation_ready
+    health_timeout_sec: 0.5
+
+    # First-stage navigation ROI: only the near area in front of the vehicle.
+    x_min: 0.6
+    x_max: 1.8
+    y_min: -0.6
+    y_max: 0.6
+    virtual_obstacle_height: 0.08

@@ -1,5 +1,9 @@
 # 固定相机的小坑与下行边缘室内验证
 
+正式测试前必须先完成
+[`docs/CAMERA_EXTRINSIC_CALIBRATION.md`](docs/CAMERA_EXTRINSIC_CALIBRATION.md)
+中的相机外参与真实地面高度标定。仅凭水平地面不能唯一求出完整六自由度外参。
+
 本模块使用车上前向深度图建立局部高度图。当前验证目标是长、宽约
 20～30 cm、深度不小于 5 cm 的小坑，并保留 15 cm 方坑作为边界试件。
 检测目标尺寸不能直接当成车辆“不会受困”的保证；轮胎变形、载荷、坑沿、
@@ -122,11 +126,65 @@ ros2 launch ground pothole_detector.launch.py \
 
 状态可为 `unavailable`、`observing`、`suspected_dropoff`、`detected_pothole`。
 `observing` 只表示本帧正在观测，不能解读为“路面安全”；数据不足与无法判断
-应结合 `reason` 处理。本轮仅观察和录制这些输出，不把它们交给导航控制。
+应结合 `reason` 处理。有效检测帧会经 bridge 转成坑洞 costmap 障碍；检测状态本身不直接
+控制车辆，且 `observing` 不能用作车辆行驶安全证明。
 `pit_quality_reject` 保留坑底分支的数据质量拒绝原因；即使该分支数据不足，
 近侧地面仍可被本帧验证时，上沿分支可以独立报警。若近侧支撑也不足则无法判断。
 `source_stamp_seconds` 为最近输入深度时间，`stamp_seconds` 为状态生成时间，
 录包可用两者检查延迟。反复收到旧帧时仍需检查源时间，不能只看状态在刷新。
+
+## 导航桥接与正式启动集成
+
+`pothole_nav_bridge` 将检测器输出配对后转换为Nav2近场虚拟障碍点，并发布健康状态。
+正式 Navigation2 launch 与 D435i、检测器和该桥接节点一起启动。坑洞感知是非阻断功能：
+Navigation2 的启动成功条件和 `cmdvel_to_ecu` 的运动输出不依赖
+`/pothole_navigation_ready`。ProcessManager 只用该心跳控制局部、全局两张 costmap
+中的可选 `pothole_layer`：收到新鲜 `true` 后启用图层，收到 `false` 或心跳超时后
+关闭并清理坑洞层的历史影响范围；传感器、检测器或桥接故障不会因此停止导航任务。
+
+独立测试时可在车辆静止、Navigation2停止后运行：
+
+```bash
+ros2 run ground pothole_nav_bridge --ros-args \
+  -p health_timeout_sec:=0.5
+```
+
+桥接输入为 `/pothole_detections`、`/dropoff_detections` 和
+`/pothole_status`，输出为：
+
+| 话题 | 含义 |
+| --- | --- |
+| `/pothole_nav/marking` | 当前完整检测帧在近场 ROI 内的虚拟障碍点 |
+| `/pothole_nav/clearing` | 上一条实际 marking 的原点和原始 header，用于清除坑洞层中的旧观测 |
+| `/pothole_navigation_ready` | 5 Hz、reliable、volatile 的桥接健康心跳 |
+
+状态 JSON 的浮点源时间与两个点云的整数纳秒时间允许最多 `1 us` 的序列化误差，
+不允许跨检测帧匹配。同一源帧最多处理一次；重复消息和晚到的旧帧不会重复更新
+障碍。三个话题组成完整有效帧后才允许清除：
+
+- `observing` 必须对应两个空点云，表示当前近场没有检测结果；
+- `detected_pothole` 必须有非空坑洞点云；
+- `suspected_dropoff` 必须有非空落差点云，同帧坑洞点会一并发布；
+- 原始危险点非空但经过 `x=0.6～1.8 m、y=-0.6～0.6 m` 过滤后为空，
+  表示当前导航 ROI 无危险，可清除上一帧 ROI 障碍；
+- `unavailable`、损坏点云、状态/数据矛盾或未配对空点云均不能清除旧障碍。
+
+`unavailable` 一到达便将 ready 置为 false，不等待点云。默认
+`health_timeout_sec=0.5`，按本机单调接收时间计算，旧录包的源时间不会造成即时
+超时。恢复必须收到下一组完整有效数据；单独收到状态或点云不算恢复。
+
+bridge 的有效数据超时为 `0.5` 秒；ProcessManager 使用
+`navigation_config.yaml` 中的 `pothole_ready_timeout_sec`（当前 `0.75` 秒）判断 ready
+心跳是否新鲜。该超时只影响坑洞图层，不会触发导航启动失败、任务故障上报或 ECU 停车。
+关闭图层时，ObstacleLayer 以最多约 `4 m × 4 m` 的局部块逐次清理曾受坑洞观测影响的
+范围，再由 costmap 正常重合成该区域；图层重新启用要等清理完成，并等待新观测参与更新。
+因此启停切换仍需在目标工控机和正式地图上测量 costmap 更新耗时；不能仅凭隔离单元测试
+断言没有性能尖峰。
+
+旧版静态代价地图隔离测试曾发现 clearing 射线会把全局未知格改为 free；当前
+`preserve_unknown_on_free` 已在插件单元测试中验证 free 不覆盖 unknown，lethal 坑洞仍可
+覆盖 unknown。完整实车静态验收、正式大地图负载以及历史 TF 超出默认缓存后的清理行为，
+仍须按 Nav2 集成测试记录复测。
 
 ## 采集步骤
 
@@ -190,9 +248,9 @@ ros2 bag play /tmp/pothole_20cm_depth5cm_run01 --clock --topics \
 而无法判断。仅凭深度缺失无法证明一定是台阶。
 8 cm 方坑不属于当前能力保证范围，不能将 15 cm 试件成功外推为 8 cm 成功。
 
-模型试验完成后仍需在真实路面或已有下行台阶上做静态验证，再讨论导航接入、
-危险区域保持、检测失效策略与发现距离相对停车距离的余量。本方案不要求也不
-建议通过把车辆驶入试件来判断算法是否成功。
+坑洞层已经接入 Navigation2，但当前定义为非阻断：检测不可用时导航仍会继续，不能把坑洞
+检测当成车辆防陷或主动停车安全功能。模型试验完成后仍需在真实路面或已有下行台阶上做
+静态验证，并记录图层保留/清理表现与发现距离；不要求也不建议通过把车辆驶入试件来判断算法是否成功。
 
 可以把以下数值作为本轮室内初筛标准：20/30 cm 方孔、5 cm 深，每个位置静置
 20 s、重复三次，摆放稳定后的有效输入帧检出比例至少 95%，最长连续漏报不超过

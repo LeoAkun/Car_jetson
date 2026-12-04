@@ -8,7 +8,6 @@ import math
 import os
 import re
 import shlex
-import signal
 import subprocess
 import threading
 import time
@@ -94,7 +93,7 @@ FIELDS: list[dict[str, Any]] = [
     {
         "id": "livox",
         "title": "livox Mid360 雷达",
-        "description": "Livox Mid360 单独启动和点云数据查看；参数仍使用原始 JSON 配置文件。",
+        "description": "Livox Mid360 状态和点云查看；参数仍使用原始 JSON 配置文件。",
         "items": [],
     },
     {
@@ -209,178 +208,66 @@ def ros_command(command: str) -> str:
     return f"{ros_prefix()}; {command}"
 
 
-RUNTIME_TARGETS: dict[str, dict[str, Any]] = {
-    "car_control": {
-        "label": "底盘控制",
-        "command": (
-            "ros2 launch chassis_driver chassis_driver.launch.py & "
-            "ros2 run cmdvel_2_ecu cmdvel_2_ecu; wait"
-        ),
-    },
-    "imu": {
-        "label": "IMU",
-        "command": "ros2 launch fdilink_ahrs ahrs_driver.launch.py",
-    },
-    "rslidar": {
-        "label": "速腾雷达",
-        "command": "ros2 launch rslidar_sdk start.py",
-    },
-    "livox": {
-        "label": "Livox Mid360",
-        "command": (
-            "ros2 launch livox_ros_driver2 msg_MID360_launch.py & "
-            "ros2 run convert_laser convert; wait"
-        ),
-    },
-    "scan_laser": {
-        "label": "单线雷达",
-        "command": (
-            "ros2 launch lakibeam1 lakibeam1_scan_dual_lidar.launch.py & "
-            "ros2 launch ros2_laser_scan_merger merge_2_scan.launch.py; wait"
-        ),
-    },
-    "gps": {
-        "label": "GNSS",
-        "command": "ros2 launch gnss_converter gnss_converter.launch.py",
-    },
-    "lock_controller": {
-        "label": "门锁",
-        "command": "ros2 launch lock_controller lock_controller.launch.py",
-    },
-    "alarm_controller": {
-        "label": "报警灯",
-        "command": (
-            "ros2 run alarm_controller alarm_controller --ros-args --params-file "
-            "src/driver/alarm_controller/alarm_controller/config/alarm_controller.yaml"
-        ),
-    },
-}
-
-
-class ManagedProcess:
-    def __init__(self, target: str, label: str, command: str) -> None:
-        self.target = target
-        self.label = label
-        self.command = command
-        self.lock = threading.Lock()
-        self.process: subprocess.Popen[str] | None = None
-        self.started_at: float | None = None
-        self.finished_at: float | None = None
-        self.returncode: int | None = None
-        self.lines: list[str] = []
-
-    def running_unlocked(self) -> bool:
-        return self.process is not None and self.process.poll() is None
-
-    def snapshot(self) -> dict[str, Any]:
-        with self.lock:
-            if self.process is not None and self.process.poll() is not None:
-                self.returncode = self.process.returncode
-                self.finished_at = self.finished_at or time.time()
-            return {
-                "target": self.target,
-                "label": self.label,
-                "running": self.running_unlocked(),
-                "returncode": self.returncode,
-                "started_at": self.started_at,
-                "finished_at": self.finished_at,
-                "log": "".join(self.lines[-400:]),
-            }
-
-    def append(self, text: str) -> None:
-        with self.lock:
-            self.lines.append(text)
-            if len(self.lines) > 1000:
-                self.lines = self.lines[-600:]
-
-    def start(self) -> dict[str, Any]:
-        with self.lock:
-            if self.running_unlocked():
-                already_running = True
-            else:
-                already_running = False
-        if already_running:
-            return {"started": False, "message": f"{self.label} 已在运行", "process": self.snapshot()}
-        with self.lock:
-            self.lines = []
-            self.returncode = None
-            self.started_at = time.time()
-            self.finished_at = None
-            full_cmd = ros_command(self.command)
-            self.lines.append(f"$ cd {ROOT}\n$ bash -lc {shlex.quote(full_cmd)}\n\n")
-            self.process = subprocess.Popen(
-                ["bash", "-lc", full_cmd],
-                cwd=ROOT,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                preexec_fn=os.setsid,
-            )
-            process = self.process
-        threading.Thread(target=self._reader, args=(process,), daemon=True).start()
-        return {"started": True, "message": f"{self.label} 启动中", "process": self.snapshot()}
-
-    def _reader(self, process: subprocess.Popen[str]) -> None:
-        assert process.stdout is not None
-        for line in process.stdout:
-            self.append(line)
-        returncode = process.wait()
-        with self.lock:
-            if self.process is process:
-                self.returncode = returncode
-                self.finished_at = time.time()
-        self.append(f"\nProcess finished with return code {returncode}\n")
-
-    def stop(self) -> dict[str, Any]:
-        with self.lock:
-            process = self.process
-            if process is None or process.poll() is not None:
-                not_running = True
-            else:
-                not_running = False
-                pid = process.pid
-        if not_running:
-            return {"stopped": False, "message": f"{self.label} 未运行", "process": self.snapshot()}
-        assert process is not None
-        try:
-            os.killpg(os.getpgid(pid), signal.SIGINT)
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-                process.wait(timeout=5)
-        except ProcessLookupError:
-            pass
-        with self.lock:
-            self.returncode = process.returncode
-            self.finished_at = time.time()
-        self.append(f"\nStopped {self.label}\n")
-        return {"stopped": True, "message": f"{self.label} 已停止", "process": self.snapshot()}
-
-
-RUNTIME = {
-    target: ManagedProcess(target, cfg["label"], cfg["command"])
-    for target, cfg in RUNTIME_TARGETS.items()
+RUNTIME_TARGETS = {
+    "car_control": "底盘控制",
+    "imu": "IMU",
+    "rslidar": "速腾雷达",
+    "livox": "Livox Mid360",
+    "scan_laser": "单线雷达",
+    "gps": "GNSS",
+    "lock_controller": "门锁",
+    "alarm_controller": "报警灯",
 }
 
 
 def runtime_snapshot() -> dict[str, Any]:
-    return {target: manager.snapshot() for target, manager in RUNTIME.items()}
+    try:
+        service_active = subprocess.run(
+            ["systemctl", "is-active", "--quiet", "car-sensors.service"],
+            check=False,
+            timeout=1.0,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        service_active = False
+    status_text = (
+        "car-sensors.service 正在运行\n" if service_active else
+        "car-sensors.service 未运行\n"
+    )
+    return {
+        target: {
+            "target": target,
+            "label": label,
+            "running": service_active,
+            "returncode": None,
+            "started_at": None,
+            "finished_at": None,
+            "managed_by": "car-sensors.service",
+            "log": status_text,
+        }
+        for target, label in RUNTIME_TARGETS.items()
+    }
 
 
 def handle_runtime(payload: dict[str, Any]) -> dict[str, Any]:
     target = str(payload.get("target", ""))
     action = str(payload.get("action", ""))
-    manager = RUNTIME.get(target)
-    if manager is None:
+    if target not in RUNTIME_TARGETS:
         return {"ok": False, "message": f"未知目标: {target}", "runtime": runtime_snapshot()}
-    if action == "start":
-        result = manager.start()
-    elif action == "stop":
-        result = manager.stop()
+    if action in {"start", "stop"}:
+        result = {
+            "ok": False,
+            "message": (
+                "生产驱动由 car-sensors.service 统一管理；"
+                "请使用 systemctl，不允许网页直接启动或停止单个驱动。"
+            ),
+            "process": runtime_snapshot()[target],
+        }
     else:
-        result = {"ok": False, "message": f"未知动作: {action}", "process": manager.snapshot()}
+        result = {
+            "ok": False,
+            "message": f"未知动作: {action}",
+            "process": runtime_snapshot()[target],
+        }
     return {**result, "runtime": runtime_snapshot()}
 
 
@@ -1050,7 +937,7 @@ HTML = r"""<!doctype html>
           <button id="saveBtn" class="primary">保存配置</button>
         </div>
       </div>
-      <div class="notice">不包含 camera 参数。Livox 页面提供单独启动和点云查看，参数仍使用原始 JSON 文件；保存会直接修改源码区配置文件。</div>
+      <div class="notice">不包含 camera 参数。驱动启停统一由 car-sensors.service 管理；保存会直接修改正式源码区配置文件。</div>
       <div id="buildPane" class="pane active">
         <div class="build-panel">
           <div class="toolbar">
@@ -1279,7 +1166,7 @@ function renderRuntimePanel(section, group) {
   head.className = 'runtime-head';
   const title = document.createElement('div');
   title.className = 'runtime-title';
-  title.textContent = '运行控制';
+  title.textContent = '运行状态（由 car-sensors.service 管理）';
   const actions = document.createElement('div');
   actions.className = 'runtime-actions';
   const status = document.createElement('span');
@@ -1288,8 +1175,10 @@ function renderRuntimePanel(section, group) {
   status.textContent = runtimeStatusText(group.id);
   const start = button('启动', 'primary');
   const stop = button('停止');
-  start.addEventListener('click', () => callRuntime(group.id, 'start'));
-  stop.addEventListener('click', () => callRuntime(group.id, 'stop'));
+  start.disabled = true;
+  stop.disabled = true;
+  start.title = '请使用 systemctl start car-sensors';
+  stop.title = '请使用 systemctl stop car-sensors';
   actions.append(status, start, stop);
   head.append(title, actions);
   const controls = document.createElement('div');

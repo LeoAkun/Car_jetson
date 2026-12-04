@@ -124,6 +124,7 @@ import pathlib
 management_names = {
     'process_manager', 'mqtt_task_receiver', 'status_reporter',
     'route_planner', 'navigation_manager', 'map_switch_controller',
+    'map_odom_authority',
 }
 lio_names = {
     'lio_sam_imuPreintegration', 'lio_sam_imageProjection',
@@ -379,6 +380,7 @@ import sys
 names = {
     "process_manager", "mqtt_task_receiver", "status_reporter",
     "route_planner", "navigation_manager", "map_switch_controller",
+    "map_odom_authority",
     "nav2_container", "controller_server", "smoother_server",
     "planner_server", "behavior_server", "bt_navigator",
     "waypoint_follower", "velocity_smoother", "map_server",
@@ -424,25 +426,91 @@ import sys
 
 signal_name, inventory_path = sys.argv[1:]
 signum = getattr(signal, signal_name)
+own_pgid = os.getpgrp()
+records = []
+
 for line in pathlib.Path(inventory_path).read_text().splitlines():
     fields = line.split('\t', 7)
     if len(fields) != 8:
         continue
-    category, pid_text, _ppid, _pgid, expected_start, _state, _exe, cmd = fields
+    category, pid_text, _ppid, pgid_text, expected_start, _state, _exe, cmd = fields
     pid = int(pid_text)
     try:
         stat_tail = pathlib.Path(f'/proc/{pid}/stat').read_text().split(') ', 1)[1].split()
     except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
         continue
-    if stat_tail[19] != expected_start or stat_tail[0] == 'Z':
+    if (stat_tail[19] != expected_start or stat_tail[0] == 'Z' or
+            int(stat_tail[2]) != int(pgid_text)):
         continue
+    records.append({
+        'category': category,
+        'pid': pid,
+        'pgid': int(pgid_text),
+        'expected_start': expected_start,
+        'cmd': cmd,
+    })
+
+records_by_pgid = {}
+for record in records:
+    records_by_pgid.setdefault(record['pgid'], []).append(record)
+
+def live_group_members(pgid):
+    members = set()
+    for proc_dir in pathlib.Path('/proc').glob('[0-9]*'):
+        try:
+            stat_tail = proc_dir.joinpath('stat').read_text().split(') ', 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
+            continue
+        if stat_tail[0] != 'Z' and int(stat_tail[2]) == pgid:
+            members.add(int(proc_dir.name))
+    return members
+
+def signal_pid(record):
+    pid = record['pid']
+    try:
+        stat_tail = pathlib.Path(f'/proc/{pid}/stat').read_text().split(') ', 1)[1].split()
+    except (FileNotFoundError, ProcessLookupError, PermissionError, IndexError):
+        return
+    if (stat_tail[19] != record['expected_start'] or stat_tail[0] == 'Z' or
+            int(stat_tail[2]) != record['pgid']):
+        return
     try:
         os.kill(pid, signum)
-        print(f'{signal_name} -> PID {pid} [{category}] {cmd}')
+        print(
+            f"{signal_name} -> PID {pid} [{record['category']}] "
+            f"{record['cmd']}")
     except ProcessLookupError:
         pass
     except PermissionError as exc:
         print(f'无法向PID {pid}发送{signal_name}: {exc}', file=sys.stderr)
+
+for pgid, group_records in sorted(records_by_pgid.items()):
+    recorded_pids = {record['pid'] for record in group_records}
+    members = live_group_members(pgid)
+    # Signal a complete process group only when every live member was classified
+    # by the navigation inventory. A mixed or caller-owned group falls back to
+    # identity-checked PID signals so sensor/driver processes cannot be included.
+    group_is_navigation_only = (
+        pgid > 1 and pgid != own_pgid and members and
+        members.issubset(recorded_pids)
+    )
+    if group_is_navigation_only:
+        try:
+            os.killpg(pgid, signum)
+            categories = ','.join(sorted({
+                record['category'] for record in group_records
+            }))
+            print(
+                f'{signal_name} -> PGID {pgid} '
+                f'[{categories}] members={sorted(members)}')
+        except ProcessLookupError:
+            pass
+        except PermissionError as exc:
+            print(f'无法向PGID {pgid}发送{signal_name}: {exc}', file=sys.stderr)
+        continue
+
+    for record in group_records:
+        signal_pid(record)
 PY
 }
 

@@ -29,3 +29,9 @@
     base_frame_id: base_link # 机器人本体坐标系名称
     # lidar_topic: /livox_Pointcloud2
     lidar_topic: /rslidar_Pointcloud2 # 激光雷达点云话题名称
+
+    # 初始定位成功后，持续将去畸变点云匹配到当前静态PCD地图
+    continuous_match_period_sec: 1.0
+    continuous_cloud_topic: /lio_sam/deskew/cloud_deskewed
+    mapping_pose_topic: /lio_sam/mapping/pose_with_identity
+    static_constraint_topic: /static_map/constraint

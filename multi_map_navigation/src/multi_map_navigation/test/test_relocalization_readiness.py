@@ -177,6 +177,7 @@ def readiness_case(monkeypatch):
     manager.startup_delay = 0.0
     manager.logger = FakeLogger()
     manager.get_logger = lambda: manager.logger
+    manager.sensors_ready_now = lambda: (True, '')
     server = FakeRelocalization()
     manager.relocalization_readiness_client = server.readiness_client
     manager.relocalization_state_client = server.state_client

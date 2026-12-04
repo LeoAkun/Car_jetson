@@ -23,8 +23,6 @@ def generate_launch_description():
             executable='ros2_laser_scan_merger',
             parameters=[config],
             output='screen',
-            respawn=True,
-            respawn_delay=2,
         ),
 
         # TF2 for laser to map frame id, optional

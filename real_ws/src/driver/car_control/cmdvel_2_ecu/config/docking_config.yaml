@@ -15,3 +15,4 @@
     docking_max_speed: 0.10
     docking_max_steer_deg: 8.0
     input_timeout_sec: 0.20 # 超时仅发一次无驻车零驱动，随后停止占用底盘
+    sensors_ready_timeout_sec: 0.75

@@ -46,6 +46,7 @@ def _quaternion_from_yaw(yaw):
 
 class NavigationManager(ChargingNavigation, Node):
     CLEANUP_DEFERRED = object()
+    TRAFFIC_LIGHT_STATES = frozenset(('RED', 'GREEN', 'UNKNOWN'))
     STACK_PROCESS_NAMES = (
         're_localization', 'nav2_init_pose', 'liosam', 'navigation2')
     # ProcessManager may spend 150 s proving Nav2 healthy and up to 20 s
@@ -69,6 +70,8 @@ class NavigationManager(ChargingNavigation, Node):
         self.declare_parameter('max_retries', 3)
         self.declare_parameter('retry_delay', 5.0)
         self.declare_parameter(
+            'traffic_light_state_topic', '/traffic_light/state')
+        self.declare_parameter(
             'map_directory',
             '/home/akun/workspace/Car_jetson/multi_map_navigation/src/map')
 
@@ -77,6 +80,8 @@ class NavigationManager(ChargingNavigation, Node):
         self.navigation_timeout = self.get_parameter('navigation_timeout').value
         self.max_retries = self.get_parameter('max_retries').value
         self.retry_delay = self.get_parameter('retry_delay').value
+        self.traffic_light_state_topic = self.get_parameter(
+            'traffic_light_state_topic').value
         self.map_directory = self.get_parameter('map_directory').value
 
         # 导航状态
@@ -96,6 +101,10 @@ class NavigationManager(ChargingNavigation, Node):
         self._active_goal_token = None
         self.total_path = None
         self.stack_fault_active = False
+        self.current_traffic_light_state = 'UNKNOWN'
+        self.waiting_for_green = False
+        self.red_seen_since_arrival = False
+        self._traffic_light_wait_context = None
         self._active_localization_session = ''
         self._active_localization_map = ''
         self._localization_session_start_ns = 0
@@ -206,6 +215,17 @@ class NavigationManager(ChargingNavigation, Node):
             '/localization_result',
             self.localization_result_callback,
             localization_qos,
+            callback_group=self.service_callback_group,
+        )
+
+        traffic_light_qos = QoSProfile(depth=1)
+        traffic_light_qos.reliability = ReliabilityPolicy.RELIABLE
+        traffic_light_qos.durability = DurabilityPolicy.VOLATILE
+        self.traffic_light_state_sub = self.create_subscription(
+            String,
+            self.traffic_light_state_topic,
+            self.traffic_light_state_callback,
+            traffic_light_qos,
             callback_group=self.service_callback_group,
         )
 
@@ -326,6 +346,7 @@ class NavigationManager(ChargingNavigation, Node):
             self._active_map_switch_context = None
             self.current_goal_handle = None
             self.pending_replan_endpoints = None
+            self._reset_traffic_light_wait_locked()
             # 存储航点列表
             self.waypoint_list = msg.waypoints
             self.task_id = msg.task_id
@@ -348,6 +369,93 @@ class NavigationManager(ChargingNavigation, Node):
 
         # 开始导航序列
         self.start_navigation_sequence()
+
+    def _reset_traffic_light_wait_locked(self):
+        """Clear the active traffic-light wait while holding state_lock."""
+        self.waiting_for_green = False
+        self.red_seen_since_arrival = False
+        self._traffic_light_wait_context = None
+
+    def _begin_traffic_light_wait_locked(
+            self, navigation_generation, waypoint_index, waypoint):
+        """Start one post-arrival RED-to-GREEN observation window."""
+        context = (navigation_generation, waypoint_index, waypoint)
+        if (getattr(self, 'waiting_for_green', False)
+                and getattr(self, '_traffic_light_wait_context', None)
+                == context):
+            return False
+        # A state received before arrival must never satisfy this wait.
+        self.current_traffic_light_state = 'UNKNOWN'
+        self.waiting_for_green = True
+        self.red_seen_since_arrival = False
+        self._traffic_light_wait_context = context
+        return True
+
+    def _traffic_light_wait_is_current_locked(self):
+        """Return whether the wait still owns the active task and waypoint."""
+        context = getattr(self, '_traffic_light_wait_context', None)
+        if not getattr(self, 'waiting_for_green', False) or context is None:
+            return False
+
+        generation, waypoint_index, waypoint = context
+        waypoint_list = getattr(self, 'waypoint_list', None)
+        valid = (
+            generation == getattr(self, '_navigation_generation', 0)
+            and getattr(self, 'is_navigating', False)
+            and not getattr(self, 'stack_fault_active', False)
+            and not getattr(self, '_navigation_cleanup_active', False)
+            and not getattr(self, 'docking_hold', False)
+            and bool(waypoint_list)
+            and waypoint_index == getattr(self, 'current_waypoint_index', -1)
+            and 0 <= waypoint_index < len(waypoint_list)
+            and waypoint_list[waypoint_index] is waypoint
+            and self.is_trafficlight_point(waypoint)
+        )
+        if not valid:
+            self._reset_traffic_light_wait_locked()
+        return valid
+
+    def traffic_light_state_callback(self, message: String):
+        """Advance a reached traffic-light point only after RED then GREEN."""
+        state = getattr(message, 'data', '')
+        if state not in self.TRAFFIC_LIGHT_STATES:
+            self.get_logger().warning(
+                f'收到非法红绿灯状态 {state!r}，按 UNKNOWN 处理')
+            state = 'UNKNOWN'
+
+        next_context = None
+        with self.state_lock:
+            self.current_traffic_light_state = state
+            if not self._traffic_light_wait_is_current_locked():
+                return
+
+            if state == 'RED':
+                if not self.red_seen_since_arrival:
+                    self.get_logger().info(
+                        '红绿灯等待点到达后首次观察到 RED，'
+                        '继续等待 GREEN')
+                self.red_seen_since_arrival = True
+                return
+
+            if state == 'UNKNOWN':
+                return
+
+            if not self.red_seen_since_arrival:
+                self.get_logger().debug(
+                    '到达红绿灯点后尚未观察到 RED，忽略 GREEN')
+                return
+
+            navigation_generation = self._traffic_light_wait_context[0]
+            released_index = self.current_waypoint_index
+            self._advance_current_waypoint()
+            next_context = (
+                navigation_generation, self.current_waypoint_index)
+
+        self.get_logger().info(
+            f'红绿灯航点 {released_index + 1} 已观察到 '
+            'RED -> GREEN，'
+            '发送下一导航目标')
+        self.navigate_to_next_waypoint(navigation_context=next_context)
 
     def _vehicle_is_stopped_locked(self):
         age = time.monotonic() - getattr(
@@ -395,6 +503,7 @@ class NavigationManager(ChargingNavigation, Node):
                 self.pending_replan_endpoints = None
                 self.waypoint_list = None
                 self.current_waypoint_index = 0
+                self._reset_traffic_light_wait_locked()
                 self._reset_stack_recovery()
             if already_inhibited:
                 return
@@ -1228,7 +1337,7 @@ class NavigationManager(ChargingNavigation, Node):
             waypoint: 要检查的航点
 
         返回:
-            如果航点是地图切换点返回True，否则返回False
+            如果航点是红绿灯等待点返回True，否则返回False
         """
         return waypoint.type == 2
 
@@ -1403,6 +1512,7 @@ class NavigationManager(ChargingNavigation, Node):
             self._navigation_generation = getattr(
                 self, '_navigation_generation', 0) + 1
             self._active_goal_token = None
+            self._reset_traffic_light_wait_locked()
             self.pending_replan_endpoints = None
             goal_handle = getattr(self, 'current_goal_handle', None)
             self.current_goal_handle = None
@@ -1648,6 +1758,8 @@ class NavigationManager(ChargingNavigation, Node):
         -----------------
         test: 测试通过
         """
+        traffic_route_error = None
+        traffic_waiting = False
         with self.state_lock:
             if goal_token is not None and not self._goal_token_is_current_locked(goal_token):
                 return
@@ -1672,8 +1784,35 @@ class NavigationManager(ChargingNavigation, Node):
                 return
             self.get_logger().info(
                 f'到达航点 {current_waypoint_index + 1}/{len(waypoint_list)}')
-            finished = current_waypoint_index == len(waypoint_list) - 1
-            if not finished:
+            if self.is_trafficlight_point(waypoint):
+                if current_waypoint_index + 1 >= len(waypoint_list):
+                    traffic_route_error = (
+                        'TRAFFIC_LIGHT_ROUTE_INVALID: '
+                        'type=2 航点后没有普通出口点')
+                elif not self.is_common_point(
+                        waypoint_list[current_waypoint_index + 1]):
+                    traffic_route_error = (
+                        'TRAFFIC_LIGHT_ROUTE_INVALID: '
+                        'type=2 航点后的出口点必须为 type=1')
+                else:
+                    self._begin_traffic_light_wait_locked(
+                        navigation_generation,
+                        current_waypoint_index,
+                        waypoint,
+                    )
+                    self.publish_robot_state('running')
+                    self.get_logger().info(
+                        '已到达红绿灯等待点；'
+                        '忽略到点前灯态，'
+                        '等待到点后的 RED -> GREEN')
+                    traffic_waiting = True
+                finished = False
+            else:
+                finished = current_waypoint_index == len(waypoint_list) - 1
+
+            if (traffic_route_error is None
+                    and not traffic_waiting
+                    and not finished):
                 if self.is_map_switch_point(waypoint):
                     if current_map != waypoint_list[current_waypoint_index + 1].map_name:
                         self.publish_robot_state("running")
@@ -1682,15 +1821,19 @@ class NavigationManager(ChargingNavigation, Node):
                     delay = False
                 elif self.is_common_point(waypoint):
                     delay = True
-                elif self.is_trafficlight_point(waypoint):
-                    self._advance_current_waypoint()
-                    # TODO: resume from a traffic-light event.
-                    return
                 else:
                     return
                 self._advance_current_waypoint()
                 next_context = (navigation_generation, self.current_waypoint_index)
 
+        if traffic_route_error is not None:
+            self.get_logger().error(traffic_route_error)
+            fault = String()
+            fault.data = traffic_route_error
+            self.process_fault_callback(fault)
+            return
+        if traffic_waiting:
+            return
         if finished:
             self.complete_navigation(expected_generation=navigation_generation)
             return
@@ -1725,6 +1868,7 @@ class NavigationManager(ChargingNavigation, Node):
             self.current_waypoint_index = 0
             self.current_goal_handle = None
             self.pending_replan_endpoints = None
+            self._reset_traffic_light_wait_locked()
             self._reset_stack_recovery()
 
         self._publish_map_switch_cancel(
@@ -1763,6 +1907,7 @@ class NavigationManager(ChargingNavigation, Node):
             self._navigation_cleanup_active = True
             self._navigation_generation = getattr(self, '_navigation_generation', 0) + 1
             self._active_goal_token = None
+            self._reset_traffic_light_wait_locked()
             self._reset_stack_recovery()
             self.pending_replan_endpoints = None
             goal_handle = self.current_goal_handle
@@ -1808,6 +1953,7 @@ class NavigationManager(ChargingNavigation, Node):
                 self.current_goal_handle = None
                 self.waypoint_list = None
                 self.current_waypoint_index = 0
+                self._reset_traffic_light_wait_locked()
                 self._navigation_cleanup_active = True
             self.publish_robot_state('fault')
             self._schedule_deferred_cleanup(mode='fault', reason=reason)
@@ -1825,6 +1971,7 @@ class NavigationManager(ChargingNavigation, Node):
             self.current_goal_handle = None
             self.waypoint_list = None
             self.current_waypoint_index = 0
+            self._reset_traffic_light_wait_locked()
             self._navigation_cleanup_active = not cleanup_verified
         self.publish_robot_state('fault')
         if cleanup_verified:
@@ -1896,6 +2043,7 @@ class NavigationManager(ChargingNavigation, Node):
             self.current_waypoint_index = 0
             self.pending_replan_endpoints = None
             self._stack_recovery_token = None
+            self._reset_traffic_light_wait_locked()
         self.publish_robot_state('fault')
         self.get_logger().error(f'导航清理屏障进入故障锁定: {reason}')
 
@@ -1937,6 +2085,7 @@ class NavigationManager(ChargingNavigation, Node):
 
     def _advance_current_waypoint(self):
         with self.state_lock:
+            self._reset_traffic_light_wait_locked()
             self.current_waypoint_index += 1
             self._active_goal_token = None
             self.current_goal_handle = None

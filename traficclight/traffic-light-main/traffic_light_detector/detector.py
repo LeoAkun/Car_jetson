@@ -13,14 +13,14 @@ from .contract import OUTPUT_SHAPE
 class DetectorConfig:
     confidence_threshold: float = 0.5
     class_mapping: dict[int, str] = field(
-        default_factory=lambda: {0: "RED", 1: "GREEN"}
+        default_factory=lambda: {0: "RED", 2: "GREEN"}
     )
 
     def __post_init__(self):
         if not 0.0 <= self.confidence_threshold <= 1.0:
             raise ValueError("confidence_threshold must be between 0 and 1")
-        if self.class_mapping != {0: "RED", 1: "GREEN"}:
-            raise ValueError("the MVP model contract requires 0=RED and 1=GREEN")
+        if self.class_mapping != {0: "RED", 2: "GREEN"}:
+            raise ValueError("the S2TLD model contract requires 0=RED and 2=GREEN")
 
 
 @dataclass

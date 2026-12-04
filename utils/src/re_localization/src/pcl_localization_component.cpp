@@ -2,7 +2,59 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <pcl/common/transforms.h>
 #include "lifecycle_msgs/msg/state.hpp"
+
+namespace
+{
+int64_t stampToNanoseconds(const builtin_interfaces::msg::Time & stamp)
+{
+  return static_cast<int64_t>(stamp.sec) * 1000000000LL +
+         static_cast<int64_t>(stamp.nanosec);
+}
+
+Eigen::Matrix4d poseToMatrix(const geometry_msgs::msg::Pose & pose)
+{
+  Eigen::Quaterniond rotation(
+    pose.orientation.w, pose.orientation.x,
+    pose.orientation.y, pose.orientation.z);
+  Eigen::Matrix4d matrix = Eigen::Matrix4d::Identity();
+  matrix.block<3, 3>(0, 0) = rotation.normalized().toRotationMatrix();
+  matrix(0, 3) = pose.position.x;
+  matrix(1, 3) = pose.position.y;
+  matrix(2, 3) = pose.position.z;
+  return matrix;
+}
+
+Eigen::Matrix4d transformToMatrix(const geometry_msgs::msg::Transform & transform)
+{
+  Eigen::Quaterniond rotation(
+    transform.rotation.w, transform.rotation.x,
+    transform.rotation.y, transform.rotation.z);
+  Eigen::Matrix4d matrix = Eigen::Matrix4d::Identity();
+  matrix.block<3, 3>(0, 0) = rotation.normalized().toRotationMatrix();
+  matrix(0, 3) = transform.translation.x;
+  matrix(1, 3) = transform.translation.y;
+  matrix(2, 3) = transform.translation.z;
+  return matrix;
+}
+
+geometry_msgs::msg::Transform matrixToTransform(const Eigen::Matrix4d & matrix)
+{
+  geometry_msgs::msg::Transform transform;
+  transform.translation.x = matrix(0, 3);
+  transform.translation.y = matrix(1, 3);
+  transform.translation.z = matrix(2, 3);
+  Eigen::Quaterniond rotation(matrix.block<3, 3>(0, 0));
+  rotation.normalize();
+  transform.rotation.x = rotation.x();
+  transform.rotation.y = rotation.y();
+  transform.rotation.z = rotation.z();
+  transform.rotation.w = rotation.w();
+  return transform;
+}
+}  // namespace
+
 PCLLocalization::PCLLocalization(const rclcpp::NodeOptions & options)
 : rclcpp_lifecycle::LifecycleNode("pcl_localization", options),
   clock_(RCL_ROS_TIME),
@@ -32,6 +84,10 @@ PCLLocalization::PCLLocalization(const rclcpp::NodeOptions & options)
   declare_parameter("localization_session_id", "");
   declare_parameter("map_id", "");
   declare_parameter("session_start_ns", int64_t{0});
+  declare_parameter("continuous_match_period_sec", 1.0);
+  declare_parameter("continuous_cloud_topic", "/lio_sam/deskew/cloud_deskewed");
+  declare_parameter("mapping_pose_topic", "/lio_sam/mapping/pose_with_identity");
+  declare_parameter("static_constraint_topic", "/static_map/constraint");
 
   // This service exists before configure so the lifecycle owner can verify
   // the spawned instance's parameter identity before sending transitions.
@@ -109,6 +165,7 @@ CallbackReturn PCLLocalization::on_activate(const rclcpp_lifecycle::State &)
 
     path_pub_->on_activate();
     initial_map_pub_->on_activate();
+    static_constraint_pub_->on_activate();
     if (map_cloud_ptr) {
       sensor_msgs::msg::PointCloud2 map_msg;
       pcl::toROSMsg(*map_cloud_ptr, map_msg);
@@ -124,7 +181,11 @@ CallbackReturn PCLLocalization::on_activate(const rclcpp_lifecycle::State &)
       readiness_message_ = "waiting for a valid map topic";
       RCLCPP_INFO(get_logger(), "Active; waiting for a valid map topic before localization");
     }
+    continuous_timer_->reset();
   } catch (const std::exception & ex) {
+    if (continuous_timer_) {
+      continuous_timer_->cancel();
+    }
     resetLocalizationState();
     readiness_message_ = "localization activation failed: " + std::string(ex.what());
     if (path_pub_ && path_pub_->is_activated()) {
@@ -132,6 +193,9 @@ CallbackReturn PCLLocalization::on_activate(const rclcpp_lifecycle::State &)
     }
     if (initial_map_pub_ && initial_map_pub_->is_activated()) {
       initial_map_pub_->on_deactivate();
+    }
+    if (static_constraint_pub_ && static_constraint_pub_->is_activated()) {
+      static_constraint_pub_->on_deactivate();
     }
     RCLCPP_ERROR(get_logger(), "Cannot activate localization: %s", ex.what());
     return CallbackReturn::FAILURE;
@@ -145,9 +209,13 @@ CallbackReturn PCLLocalization::on_deactivate(const rclcpp_lifecycle::State &)
 {
   RCLCPP_INFO(get_logger(), "Deactivating");
 
+  if (continuous_timer_) {
+    continuous_timer_->cancel();
+  }
   resetLocalizationState();
   path_pub_->on_deactivate();
   initial_map_pub_->on_deactivate();
+  static_constraint_pub_->on_deactivate();
 
   RCLCPP_INFO(get_logger(), "Deactivating end");
   return CallbackReturn::SUCCESS;
@@ -156,6 +224,9 @@ CallbackReturn PCLLocalization::on_deactivate(const rclcpp_lifecycle::State &)
 CallbackReturn PCLLocalization::on_cleanup(const rclcpp_lifecycle::State &)
 {
   RCLCPP_INFO(get_logger(), "Cleaning Up");
+  if (continuous_timer_) {
+    continuous_timer_->cancel();
+  }
   resetLocalizationState();
   topic_map_ptr_.reset();
   map_sub_.reset();
@@ -167,6 +238,11 @@ CallbackReturn PCLLocalization::on_cleanup(const rclcpp_lifecycle::State &)
   odom_sub_.reset();
   cloud_sub_.reset();
   imu_sub_.reset();
+  localization_result_sub_.reset();
+  continuous_cloud_sub_.reset();
+  mapping_pose_sub_.reset();
+  static_constraint_pub_.reset();
+  continuous_timer_.reset();
 
   RCLCPP_INFO(get_logger(), "Cleaning Up end");
   return CallbackReturn::SUCCESS;
@@ -175,6 +251,9 @@ CallbackReturn PCLLocalization::on_cleanup(const rclcpp_lifecycle::State &)
 CallbackReturn PCLLocalization::on_shutdown(const rclcpp_lifecycle::State & state)
 {
   RCLCPP_INFO(get_logger(), "Shutting Down from %s", state.label().c_str());
+  if (continuous_timer_) {
+    continuous_timer_->cancel();
+  }
   resetLocalizationState();
 
   return CallbackReturn::SUCCESS;
@@ -183,6 +262,9 @@ CallbackReturn PCLLocalization::on_shutdown(const rclcpp_lifecycle::State & stat
 CallbackReturn PCLLocalization::on_error(const rclcpp_lifecycle::State & state)
 {
   RCLCPP_FATAL(get_logger(), "Error Processing from %s", state.label().c_str());
+  if (continuous_timer_) {
+    continuous_timer_->cancel();
+  }
   resetLocalizationState();
 
   return CallbackReturn::SUCCESS;
@@ -229,6 +311,10 @@ void PCLLocalization::initializeParameters()
   get_parameter("localization_session_id", localization_session_id_);
   get_parameter("map_id", map_id_);
   get_parameter("session_start_ns", session_start_ns_);
+  get_parameter("continuous_match_period_sec", continuous_match_period_sec_);
+  get_parameter("continuous_cloud_topic", continuous_cloud_topic_);
+  get_parameter("mapping_pose_topic", mapping_pose_topic_);
+  get_parameter("static_constraint_topic", static_constraint_topic_);
 
   RCLCPP_INFO(get_logger(),"global_frame_id: %s", global_frame_id_.c_str());
   RCLCPP_INFO(get_logger(),"odom_frame_id: %s", odom_frame_id_.c_str());
@@ -251,6 +337,11 @@ void PCLLocalization::initializeParameters()
   RCLCPP_INFO(get_logger(),"lidar_topic: %s", lidar_topic_.c_str());
   RCLCPP_INFO(get_logger(), "localization_session_id: %s", localization_session_id_.c_str());
   RCLCPP_INFO(get_logger(), "map_id: %s", map_id_.c_str());
+  RCLCPP_INFO(
+    get_logger(), "continuous_match_period_sec: %.3f", continuous_match_period_sec_);
+  RCLCPP_INFO(get_logger(), "continuous_cloud_topic: %s", continuous_cloud_topic_.c_str());
+  RCLCPP_INFO(get_logger(), "mapping_pose_topic: %s", mapping_pose_topic_.c_str());
+  RCLCPP_INFO(get_logger(), "static_constraint_topic: %s", static_constraint_topic_.c_str());
 }
 
 // 初始化服务
@@ -569,6 +660,37 @@ void PCLLocalization::initializePubSub()
     "initial_map",
     rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable());
 
+  static_constraint_pub_ = create_publisher<
+    multi_map_navigation_msgs::msg::StaticMapConstraint>(
+      static_constraint_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).reliable());
+
+  localization_result_sub_ = create_subscription<
+    multi_map_navigation_msgs::msg::LocalizationResult>(
+      "/localization_result",
+      rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
+      std::bind(
+        &PCLLocalization::localizationResultReceived,
+        this, std::placeholders::_1));
+
+  const auto continuous_qos =
+    rclcpp::QoS(rclcpp::KeepLast(kContinuousCacheSize)).best_effort();
+  continuous_cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
+    continuous_cloud_topic_, continuous_qos,
+    std::bind(
+      &PCLLocalization::continuousCloudReceived,
+      this, std::placeholders::_1));
+  mapping_pose_sub_ = create_subscription<
+    multi_map_navigation_msgs::msg::LioMappingPose>(
+      mapping_pose_topic_, continuous_qos,
+      std::bind(
+        &PCLLocalization::mappingPoseReceived,
+        this, std::placeholders::_1));
+
+  continuous_timer_ = create_wall_timer(
+    std::chrono::duration<double>(continuous_match_period_sec_),
+    std::bind(&PCLLocalization::runContinuousMatch, this));
+  continuous_timer_->cancel();
+
   if (!use_pcd_map_) {
     map_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
       "map", rclcpp::QoS(rclcpp::KeepLast(1)).transient_local().reliable(),
@@ -640,6 +762,9 @@ void PCLLocalization::initializeRegistration()
 
 void PCLLocalization::resetLocalizationState()
 {
+  continuous_enabled_ = false;
+  minimum_continuous_stamp_ns_ = 0;
+  clearContinuousTrackingData();
   map_recieved_ = false;
   initialpose_recieved_ = false;
   readiness_message_ = "localization lifecycle is not active";
@@ -651,6 +776,260 @@ void PCLLocalization::resetLocalizationState()
   cached_map_id_.clear();
   first_cloud_stamp_ = builtin_interfaces::msg::Time();
   cached_observation_id_ = 0;
+}
+
+void PCLLocalization::clearContinuousTrackingData()
+{
+  active_lio_instance_id_.clear();
+  active_lio_generation_ = 0;
+  continuous_cloud_cache_.clear();
+  mapping_pose_cache_.clear();
+  latest_continuous_observation_.reset();
+  last_processed_continuous_stamp_ns_ = 0;
+  has_last_map_to_lio_map_ = false;
+  last_map_to_lio_map_.setIdentity();
+}
+
+void PCLLocalization::localizationResultReceived(
+  const multi_map_navigation_msgs::msg::LocalizationResult::ConstSharedPtr msg)
+{
+  if (get_current_state().id() !=
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE || !msg->success) {
+    return;
+  }
+  if ((!localization_session_id_.empty() &&
+       msg->session_id != localization_session_id_) ||
+      (!map_id_.empty() && msg->map_id != map_id_)) {
+    return;
+  }
+  const int64_t cloud_stamp_ns = stampToNanoseconds(msg->cloud_stamp);
+  if (cloud_stamp_ns < session_start_ns_) {
+    return;
+  }
+
+  clearContinuousTrackingData();
+  minimum_continuous_stamp_ns_ = cloud_stamp_ns;
+  continuous_enabled_ = true;
+  RCLCPP_INFO(
+    get_logger(),
+    "Continuous static-map tracking enabled after localization stamp=%ld",
+    static_cast<long>(cloud_stamp_ns));
+}
+
+void PCLLocalization::continuousCloudReceived(
+  const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
+{
+  if (get_current_state().id() !=
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE || !continuous_enabled_) {
+    return;
+  }
+  const int64_t stamp_ns = stampToNanoseconds(msg->header.stamp);
+  if (stamp_ns <= minimum_continuous_stamp_ns_ ||
+      stamp_ns <= last_processed_continuous_stamp_ns_) {
+    return;
+  }
+  continuous_cloud_cache_[stamp_ns] = msg;
+  trimContinuousCaches();
+  tryPairContinuousObservation(stamp_ns);
+}
+
+void PCLLocalization::mappingPoseReceived(
+  const multi_map_navigation_msgs::msg::LioMappingPose::ConstSharedPtr msg)
+{
+  if (get_current_state().id() !=
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE || !continuous_enabled_) {
+    return;
+  }
+  const int64_t stamp_ns = stampToNanoseconds(msg->header.stamp);
+  if (stamp_ns <= minimum_continuous_stamp_ns_ ||
+      stamp_ns <= last_processed_continuous_stamp_ns_ ||
+      msg->instance_id.empty() || msg->generation == 0) {
+    return;
+  }
+  if (active_lio_instance_id_.empty()) {
+    active_lio_instance_id_ = msg->instance_id;
+    active_lio_generation_ = msg->generation;
+  } else if (msg->instance_id != active_lio_instance_id_ ||
+             msg->generation != active_lio_generation_) {
+    return;
+  }
+  mapping_pose_cache_[stamp_ns] = msg;
+  trimContinuousCaches();
+  tryPairContinuousObservation(stamp_ns);
+}
+
+void PCLLocalization::trimContinuousCaches()
+{
+  while (continuous_cloud_cache_.size() > kContinuousCacheSize) {
+    continuous_cloud_cache_.erase(continuous_cloud_cache_.begin());
+  }
+  while (mapping_pose_cache_.size() > kContinuousCacheSize) {
+    mapping_pose_cache_.erase(mapping_pose_cache_.begin());
+  }
+}
+
+void PCLLocalization::tryPairContinuousObservation(int64_t stamp_ns)
+{
+  const auto cloud_it = continuous_cloud_cache_.find(stamp_ns);
+  const auto pose_it = mapping_pose_cache_.find(stamp_ns);
+  if (cloud_it == continuous_cloud_cache_.end() ||
+      pose_it == mapping_pose_cache_.end()) {
+    return;
+  }
+  if (stamp_ns <= last_processed_continuous_stamp_ns_ ||
+      (latest_continuous_observation_ &&
+       stamp_ns <= latest_continuous_observation_->stamp_ns)) {
+    continuous_cloud_cache_.erase(cloud_it);
+    mapping_pose_cache_.erase(pose_it);
+    return;
+  }
+
+  auto observation = std::make_shared<ContinuousObservation>();
+  observation->stamp_ns = stamp_ns;
+  observation->cloud = cloud_it->second;
+  observation->mapping_pose = pose_it->second;
+  latest_continuous_observation_ = observation;
+
+  while (!continuous_cloud_cache_.empty() &&
+         continuous_cloud_cache_.begin()->first <= stamp_ns) {
+    continuous_cloud_cache_.erase(continuous_cloud_cache_.begin());
+  }
+  while (!mapping_pose_cache_.empty() &&
+         mapping_pose_cache_.begin()->first <= stamp_ns) {
+    mapping_pose_cache_.erase(mapping_pose_cache_.begin());
+  }
+}
+
+void PCLLocalization::runContinuousMatch()
+{
+  if (get_current_state().id() !=
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE ||
+      !continuous_enabled_ || !registrationTargetReady() ||
+      !latest_continuous_observation_) {
+    return;
+  }
+
+  const auto observation = latest_continuous_observation_;
+  latest_continuous_observation_.reset();
+  last_processed_continuous_stamp_ns_ = observation->stamp_ns;
+
+  pcl::PointCloud<pcl::PointXYZI>::Ptr input_cloud(
+    new pcl::PointCloud<pcl::PointXYZI>());
+  pcl::fromROSMsg(*observation->cloud, *input_cloud);
+
+  pcl::PointCloud<pcl::PointXYZI>::Ptr voxel_cloud(
+    new pcl::PointCloud<pcl::PointXYZI>());
+  voxel_grid_filter_.setInputCloud(input_cloud);
+  voxel_grid_filter_.filter(*voxel_cloud);
+
+  pcl::PointCloud<pcl::PointXYZI>::Ptr filtered_cloud(
+    new pcl::PointCloud<pcl::PointXYZI>());
+  filtered_cloud->reserve(voxel_cloud->size());
+  for (const auto & point : voxel_cloud->points) {
+    const double range = std::hypot(point.x, point.y);
+    if (scan_min_range_ < range && range < scan_max_range_) {
+      filtered_cloud->push_back(point);
+    }
+  }
+  if (filtered_cloud->empty()) {
+    RCLCPP_WARN(
+      get_logger(), "STATIC_NDT stamp=%ld skipped: filtered cloud is empty",
+      static_cast<long>(observation->stamp_ns));
+    return;
+  }
+
+  const Eigen::Matrix4d lio_map_to_lidar =
+    poseToMatrix(observation->mapping_pose->pose);
+  Eigen::Matrix4d initial_guess = Eigen::Matrix4d::Identity();
+  if (has_last_map_to_lio_map_) {
+    initial_guess = last_map_to_lio_map_ * lio_map_to_lidar;
+  } else {
+    try {
+      const auto map_to_lidar = tfbuffer_.lookupTransform(
+        global_frame_id_, observation->mapping_pose->child_frame_id,
+        rclcpp::Time(observation->cloud->header.stamp));
+      initial_guess = transformToMatrix(map_to_lidar.transform);
+    } catch (const tf2::TransformException & error) {
+      RCLCPP_WARN(
+        get_logger(), "STATIC_NDT stamp=%ld skipped: %s",
+        static_cast<long>(observation->stamp_ns), error.what());
+      return;
+    }
+  }
+
+  registration_->setInputSource(filtered_cloud);
+  pcl::PointCloud<pcl::PointXYZI> aligned_cloud;
+  const auto align_start = std::chrono::steady_clock::now();
+  registration_->align(aligned_cloud, initial_guess.cast<float>());
+  const auto align_end = std::chrono::steady_clock::now();
+  const double align_ms = std::chrono::duration<double, std::milli>(
+    align_end - align_start).count();
+
+  if (!registration_->hasConverged()) {
+    RCLCPP_WARN(
+      get_logger(),
+      "STATIC_NDT stamp=%ld align_ms=%.3f published=false reason=not_converged",
+      static_cast<long>(observation->stamp_ns), align_ms);
+    return;
+  }
+
+  const Eigen::Matrix4f final_transformation =
+    registration_->getFinalTransformation();
+  pcl::PointCloud<pcl::PointXYZI>::Ptr transformed_cloud(
+    new pcl::PointCloud<pcl::PointXYZI>());
+  pcl::transformPointCloud(
+    *filtered_cloud, *transformed_cloud, final_transformation);
+
+  int inlier_count = 0;
+  constexpr double kMaxInlierDistanceSquared = 1.2 * 1.2;
+  pcl::search::KdTree<pcl::PointXYZI>::Ptr target_kdtree =
+    registration_->getSearchMethodTarget();
+  if (target_kdtree) {
+    std::vector<int> nearest_indices(1);
+    std::vector<float> nearest_squared_distances(1);
+    for (const auto & point : transformed_cloud->points) {
+      if (target_kdtree->nearestKSearch(
+            point, 1, nearest_indices, nearest_squared_distances) > 0 &&
+          nearest_squared_distances[0] < kMaxInlierDistanceSquared) {
+        ++inlier_count;
+      }
+    }
+  }
+  const double inlier_ratio = transformed_cloud->empty() ? 0.0 :
+    static_cast<double>(inlier_count) / transformed_cloud->size();
+  const double fitness_score = 1.0 - inlier_ratio;
+  if (fitness_score > score_threshold_) {
+    RCLCPP_WARN(
+      get_logger(),
+      "STATIC_NDT stamp=%ld align_ms=%.3f fitness=%.6f published=false "
+      "reason=fitness_threshold",
+      static_cast<long>(observation->stamp_ns), align_ms, fitness_score);
+    return;
+  }
+
+  const Eigen::Matrix4d map_to_lio_map =
+    final_transformation.cast<double>() * lio_map_to_lidar.inverse();
+  last_map_to_lio_map_ = map_to_lio_map;
+  has_last_map_to_lio_map_ = true;
+
+  multi_map_navigation_msgs::msg::StaticMapConstraint constraint;
+  constraint.header.stamp = observation->cloud->header.stamp;
+  constraint.header.frame_id = global_frame_id_;
+  constraint.session_id = localization_session_id_;
+  constraint.map_id = map_id_;
+  constraint.instance_id = observation->mapping_pose->instance_id;
+  constraint.generation = observation->mapping_pose->generation;
+  constraint.map_to_lio_map = matrixToTransform(map_to_lio_map);
+  constraint.fitness_score = fitness_score;
+  static_constraint_pub_->publish(constraint);
+
+  RCLCPP_INFO(
+    get_logger(),
+    "STATIC_NDT stamp=%ld align_ms=%.3f fitness=%.6f published=true "
+    "instance=%s generation=%lu",
+    static_cast<long>(observation->stamp_ns), align_ms, fitness_score,
+    constraint.instance_id.c_str(),
+    static_cast<unsigned long>(constraint.generation));
 }
 
 bool PCLLocalization::registrationTargetReady() const

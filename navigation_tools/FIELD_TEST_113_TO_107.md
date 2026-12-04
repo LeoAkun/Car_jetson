@@ -15,15 +15,18 @@
 
 ### 1. 车辆就位和传感器检查
 
-由驾驶员把车辆停在可控、可通行的位置。若现场条件允许，可停在113附近，但不要求当前车位已经等于航点113：本路线会把113作为第一个 Nav2 目标，车辆定位完成后先导航到113，再经过106到107。确认传感器和底盘驱动已经运行；如果没有运行，先在独立终端启动实车驱动：
+由驾驶员把车辆停在可控、可通行的位置。若现场条件允许，可停在113附近，但不要求当前车位已经等于航点113：本路线会把113作为第一个 Nav2 目标，车辆定位完成后先导航到113，再经过106到107。确认基础传感器服务已经运行；如果没有运行，由现场操作者启动正式服务：
 
 ```bash
-source /opt/ros/humble/setup.bash
-source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash
-ros2 launch launch_real run.launch.py
+systemctl status car-sensor-bridge-ensure.service
+sudo systemctl start car-sensors.service
+systemctl status car-sensors.service
 ```
 
-这一启动文件负责 IMU、速腾雷达、双单线雷达、雷达融合、GNSS、底盘和 `cmd_vel` 转 ECU。现场先检查已有驱动服务和实际工作空间，避免重复启动；Livox 的 launch 在当前源码中已注释。启动导航工具不会代替启动这些驱动。
+该服务负责IMU、RoboSense、前后单线雷达、两个融合扫描、GNSS、底盘通信以及
+健康监视器，但不启动Nav2或 `cmdvel_to_ecu`。现场必须确认 `/sensors_ready`为true且
+心跳新鲜，不得手工运行已禁用的 `run.launch.py` 或归档 `sensor` 副本。唯一
+`cmdvel_to_ecu` 由Navigation2进程组启动，并在创建 `/ecu` 发布器前取得原子进程锁。
 
 派单前检查脚本所要求的新鲜传感器数据、底盘速度为零，并确认没有上一次残留的导航任务。脚本本身不调用 `nav2_init_pose`，也不验证 `map→base_link` 定位质量或车辆距113的距离。路线送达管理器后，管理器才自动启动重定位、初始位姿、LIO-SAM和Nav2，并在栈就绪后立即发送第一个目标；当前代码没有在发目标前等待人工确认定位质量。`--start 113` 只指定路线第一个目标，不会把当前位姿直接设成113，也不要求车辆已经到113。GNSS到地图定位仍需监测，因为初始化结果决定车辆如何驶向113。
 

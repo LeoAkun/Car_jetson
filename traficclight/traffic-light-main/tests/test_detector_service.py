@@ -1,5 +1,6 @@
 import socket
 import threading
+import time
 import unittest
 
 import cv2
@@ -13,6 +14,8 @@ from traffic_light_stream.detector_service import (
     process_jpeg,
     serve_video,
 )
+from traffic_light_stream.result_protocol import ResultParser
+from traffic_light_stream.result_server import ResultServer
 from traffic_light_stream.video_protocol import encode_frame
 
 
@@ -100,23 +103,28 @@ class DetectorServiceTest(unittest.TestCase):
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         server.bind(("127.0.0.1", 0))
         server.listen(1)
+        server.settimeout(0.2)
         port = server.getsockname()[1]
         detector = FakeDetector()
         results = []
         errors = []
+        stop_event = threading.Event()
+        results_ready = threading.Event()
+
+        def publish(result):
+            results.append(result)
+            if len(detector.frames) == 2 and result["state"] == "UNKNOWN":
+                results_ready.set()
 
         def target():
             try:
-                self.assertEqual(
-                    serve_video(
-                        server,
-                        detector,
-                        (0, 0, 1, 1),
-                        1.0,
-                        results.append,
-                        max_frames=2,
-                    ),
-                    2,
+                serve_video(
+                    server,
+                    detector,
+                    (0, 0, 1, 1),
+                    1.0,
+                    publish,
+                    stop_event,
                 )
             except BaseException as error:
                 errors.append(error)
@@ -128,12 +136,72 @@ class DetectorServiceTest(unittest.TestCase):
         for _ in range(2):
             with socket.create_connection(("127.0.0.1", port), timeout=1) as client:
                 client.sendall(encode_frame(jpeg_bytes()))
+        self.assertTrue(results_ready.wait(2))
+        stop_event.set()
         thread.join(2)
 
         self.assertFalse(thread.is_alive())
         self.assertEqual(errors, [])
-        self.assertEqual(len(results), 2)
         self.assertEqual(len(detector.frames), 2)
+        self.assertEqual(
+            [item["state"] for item in results],
+            ["GREEN", "UNKNOWN", "GREEN", "UNKNOWN"],
+        )
+
+    def test_video_inference_is_published_as_ndjson(self):
+        video_server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        video_server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        video_server.bind(("127.0.0.1", 0))
+        video_server.listen(1)
+        video_server.settimeout(0.2)
+        video_port = video_server.getsockname()[1]
+
+        result_server = ResultServer("127.0.0.1", 0, send_timeout=1.0, log=lambda _: None)
+        result_server.start()
+        result_port = result_server.address[1]
+        stop_event = threading.Event()
+        errors = []
+
+        def publish(result):
+            result_server.publish(result)
+
+        def target():
+            try:
+                serve_video(
+                    video_server,
+                    FakeDetector("RED"),
+                    (0, 0, 1, 1),
+                    1.0,
+                    publish,
+                    stop_event,
+                )
+            except BaseException as error:
+                errors.append(error)
+
+        thread = threading.Thread(target=target)
+        thread.start()
+        try:
+            with socket.create_connection(("127.0.0.1", result_port), timeout=1) as result_client:
+                self.assertTrue(result_server.wait_for_client(1))
+                with socket.create_connection(("127.0.0.1", video_port), timeout=1) as video_client:
+                    video_client.sendall(encode_frame(jpeg_bytes()))
+                    parser = ResultParser()
+                    deadline = time.monotonic() + 2
+                    received = []
+                    while not received and time.monotonic() < deadline:
+                        received.extend(parser.feed(result_client.recv(4096)))
+                    self.assertEqual(len(received), 1)
+                    self.assertEqual(received[0]["state"], "RED")
+                    self.assertEqual(received[0]["confidence"], 0.9)
+                    self.assertEqual(received[0]["bbox"], [1, 2, 3, 4])
+        finally:
+            stop_event.set()
+            thread.join(2)
+            result_server.stop()
+            video_server.close()
+
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

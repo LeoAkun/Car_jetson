@@ -1,0 +1,14 @@
+{
+  "ground/height_map_pothole_detector.py": {
+    "sha256": "cf84bd2efdb0a51fa5423f39156bb13a50410aacdad0968a987fd4baee998f71"
+  },
+  "ground/dropoff_detector.py": {
+    "sha256": "9e1d06e16c2bf19b2c08be7f13443ad0b0b4c036189862e7f0a3c21fc4c7834d"
+  },
+  "pothole_detector_baseline.yaml": {
+    "sha256": "0c11ad1bc6e2d9fe20eb10d6d8aa262fd61a1cb90737c4b650a81aaf6cb43a0d"
+  },
+  "pothole_detector_measured.yaml": {
+    "sha256": "5c9e7afc48f27f0ef43b3ede6d1902a49fb06d8e2cb691f50aeec961bf5706ca"
+  }
+}

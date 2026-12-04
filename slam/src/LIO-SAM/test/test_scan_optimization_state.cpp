@@ -136,6 +136,75 @@ TEST(ScanOptimizationState, ExposesStableDiagnosticNames)
         "NO_IMPROVEMENT");
 }
 
+TEST(ScanRejectionFault, PureTimeoutUsesOnlyTheHardPredictionLimit)
+{
+    bool timeout_only = true;
+    int rejection_count = 0;
+    for (int index = 0; index < 6; ++index)
+    {
+        timeout_only = lio_sam::updateScanRejectStreakTimeoutOnly(
+            timeout_only, rejection_count, true);
+        ++rejection_count;
+    }
+
+    const auto before_hard_limit = lio_sam::evaluateScanRejectionFault(
+        true, timeout_only, rejection_count, 0.699, 3, 0.5, 1.0);
+    EXPECT_TRUE(timeout_only);
+    EXPECT_FALSE(before_hard_limit.short_quality_fault);
+    EXPECT_FALSE(before_hard_limit.hard_prediction_fault);
+    EXPECT_FALSE(before_hard_limit.fault);
+
+    const auto at_hard_limit = lio_sam::evaluateScanRejectionFault(
+        true, timeout_only, rejection_count, 1.0, 3, 0.5, 1.0);
+    EXPECT_TRUE(at_hard_limit.hard_prediction_fault);
+    EXPECT_TRUE(at_hard_limit.fault);
+}
+
+TEST(ScanRejectionFault, TimeoutThenInsufficientIsAQualityFailureStreak)
+{
+    bool timeout_only = true;
+    int rejection_count = 0;
+    for (const bool current_is_timeout : {true, true, false})
+    {
+        timeout_only = lio_sam::updateScanRejectStreakTimeoutOnly(
+            timeout_only, rejection_count, current_is_timeout);
+        ++rejection_count;
+    }
+
+    const auto decision = lio_sam::evaluateScanRejectionFault(
+        true, timeout_only, rejection_count, 0.5, 3, 0.5, 1.0);
+    EXPECT_FALSE(timeout_only);
+    EXPECT_TRUE(decision.short_quality_fault);
+    EXPECT_TRUE(decision.fault);
+}
+
+TEST(ScanRejectionFault, InsufficientThenTimeoutRemainsAQualityFailureStreak)
+{
+    bool timeout_only = true;
+    int rejection_count = 0;
+    for (const bool current_is_timeout : {false, true, true})
+    {
+        timeout_only = lio_sam::updateScanRejectStreakTimeoutOnly(
+            timeout_only, rejection_count, current_is_timeout);
+        ++rejection_count;
+    }
+
+    const auto decision = lio_sam::evaluateScanRejectionFault(
+        true, timeout_only, rejection_count, 0.5, 3, 0.5, 1.0);
+    EXPECT_FALSE(timeout_only);
+    EXPECT_TRUE(decision.short_quality_fault);
+    EXPECT_TRUE(decision.fault);
+}
+
+TEST(ScanRejectionFault, AcceptedScanResetsTheTimeoutClassification)
+{
+    const auto decision = lio_sam::evaluateScanRejectionFault(
+        false, true, 0, 0.0, 3, 0.5, 1.0);
+    EXPECT_FALSE(decision.short_quality_fault);
+    EXPECT_FALSE(decision.hard_prediction_fault);
+    EXPECT_FALSE(decision.fault);
+}
+
 TEST(ResidualImprovementTracker, StopsAfterTwoConsecutiveNonimprovements)
 {
     lio_sam::ResidualImprovementTracker tracker(2, 0.001);

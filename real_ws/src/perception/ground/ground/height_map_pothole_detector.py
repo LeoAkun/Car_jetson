@@ -6,6 +6,7 @@ import numpy as np
 import cv2
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.duration import Duration
 from rclpy.time import Time
@@ -2532,23 +2533,41 @@ class HeightMapPotholeNode(Node):
         publisher.publish(mask_msg)
 
 
+def _closed_context_conversion_error(error):
+    return (
+        isinstance(error, RuntimeError) and
+        str(error) == (
+            'Unable to convert call argument to Python object '
+            '(compile in debug mode for details)'
+        ) and
+        not rclpy.ok()
+    )
+
+
 def main(args=None):
     rclpy.init(args=args)
-
-    node = HeightMapPotholeNode()
-
+    node = None
     try:
+        node = HeightMapPotholeNode()
         rclpy.spin(node)
     except KeyboardInterrupt:
         if rclpy.ok():
             node.get_logger().info('Ctrl+C received, shutting down...')
+    except ExternalShutdownException:
+        pass
+    except RuntimeError as error:
+        if not _closed_context_conversion_error(error):
+            raise
     finally:
-        node.destroy_node()
-
-        if rclpy.ok():
-            rclpy.shutdown()
-
-        cv2.destroyAllWindows()
+        try:
+            if node is not None:
+                node.destroy_node()
+        except RuntimeError as error:
+            if not _closed_context_conversion_error(error):
+                raise
+        finally:
+            rclpy.try_shutdown()
+            cv2.destroyAllWindows()
 
 
 if __name__ == '__main__':

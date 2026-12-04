@@ -48,4 +48,17 @@ TEST(MapOdomTarget, DoesNotUseDivergedInternalReference)
         optimized.matrix(), 1e-3));
 }
 
+TEST(MapOdomTarget, RejectedAnchorNeverEntersTargetEvaluation)
+{
+    EXPECT_FALSE(lio_sam::shouldEvaluateMapOdomTarget(true, false, false));
+    EXPECT_FALSE(lio_sam::shouldEvaluateMapOdomTarget(true, false, true));
+}
+
+TEST(MapOdomTarget, AcceptsOnlyANewRequestedAnchor)
+{
+    EXPECT_TRUE(lio_sam::shouldEvaluateMapOdomTarget(true, true, false));
+    EXPECT_FALSE(lio_sam::shouldEvaluateMapOdomTarget(false, true, false));
+    EXPECT_FALSE(lio_sam::shouldEvaluateMapOdomTarget(true, true, true));
+}
+
 }  // namespace

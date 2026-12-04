@@ -12,7 +12,7 @@ import rclpy
 from builtin_interfaces.msg import Time
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from yunle_msgs.msg import VehicleStatus
 import yaml
 
@@ -101,6 +101,8 @@ def _stateful_converter(now=0.0, require_localization=True):
         CmdVelToEcu._publish_neutral_once, converter)
     converter._publish_localization_stop = MethodType(
         CmdVelToEcu._publish_localization_stop, converter)
+    converter._publish_sensor_stop = MethodType(
+        CmdVelToEcu._publish_sensor_stop, converter)
     converter.cmdvel_2_ecu = MethodType(CmdVelToEcu.cmdvel_2_ecu, converter)
     return converter, clock, published
 
@@ -439,6 +441,46 @@ def test_manual_takeover_stops_watchdog_without_an_ecu_release_frame(
 
     assert published == []
     assert not converter.output_active
+
+
+def test_sensor_false_latches_and_watchdog_continuously_brakes(monkeypatch):
+    converter, clock, published = _stateful_converter(
+        require_localization=False)
+    converter.sensors_ready_timeout_sec = 0.75
+    converter.sensors_ready_received_time = None
+    converter.sensors_ready_start_time = 10.0
+    converter.sensors_ready_fault_latched = False
+    converter.sensors_ready_stop_latched = False
+    converter._publish_sensor_stop = MethodType(
+        CmdVelToEcu._publish_sensor_stop, converter)
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    monkeypatch.setattr(
+        'cmdvel_2_ecu.convert.time.monotonic', lambda: 10.1)
+
+    CmdVelToEcu.sensors_ready_callback(converter, Bool(data=False))
+    CmdVelToEcu.watchdog_callback(converter)
+    CmdVelToEcu.watchdog_callback(converter)
+
+    assert converter.sensors_ready_fault_latched
+    assert converter.sensors_ready_stop_latched
+    assert len(published) == 3
+    assert all(message.motor == 0.0 and message.brake
+               for message in published)
+
+
+def test_sensor_fault_does_not_auto_unlock_on_true(monkeypatch):
+    converter, _clock, _published = _stateful_converter(
+        require_localization=False)
+    converter.sensors_ready_fault_latched = True
+    converter.sensors_ready_stop_latched = True
+    monkeypatch.setattr(
+        'cmdvel_2_ecu.convert.time.monotonic', lambda: 20.0)
+
+    CmdVelToEcu.sensors_ready_callback(converter, Bool(data=True))
+
+    assert converter.sensors_ready_fault_latched
+    assert converter.sensors_ready_stop_latched
 
 
 @pytest.mark.parametrize('require_localization', [False, True])

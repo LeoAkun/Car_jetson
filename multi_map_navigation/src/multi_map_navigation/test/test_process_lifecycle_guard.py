@@ -49,6 +49,7 @@ def make_manager():
     manager.fault_pub = FakePublisher()
     manager.logger = FakeLogger()
     manager.get_logger = lambda: manager.logger
+    manager.sensors_ready_now = lambda: (True, '')
     return manager
 
 
