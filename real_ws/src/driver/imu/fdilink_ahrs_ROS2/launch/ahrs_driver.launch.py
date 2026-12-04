@@ -15,8 +15,6 @@ def generate_launch_description():
     ahrs_driver=Node(
         package="fdilink_ahrs",
         executable="ahrs_driver_node",
-        respawn=True,
-        respawn_delay=2.0,
         parameters=[{'if_debug_': False,
             'serial_port_':(
                 '/dev/serial/by-id/'

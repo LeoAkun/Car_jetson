@@ -4,7 +4,6 @@ import time
 
 import pytest
 from std_msgs.msg import String
-from multi_map_navigation_msgs.msg import LioCorrectionEvent
 
 from multi_map_navigation.navigation_manager import NavigationManager
 from multi_map_navigation.process_manager import ProcessManagerNode
