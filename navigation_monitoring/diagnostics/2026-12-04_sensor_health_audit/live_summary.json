@@ -1,0 +1,18 @@
+{
+  "start": "2026-12-04T17:12:17",
+  "end": "2026-12-04T17:13:22",
+  "duration_sec": 65.09669434399996,
+  "counts": {
+    "ready_True": 325,
+    "diagnostic_0": 65
+  },
+  "reasons": {
+    "ready": 65
+  },
+  "transitions": [
+    {
+      "time": "2026-12-04T17:12:17.929",
+      "ready": true
+    }
+  ]
+}

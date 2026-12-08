@@ -93,6 +93,12 @@ def manager():
     instance.pothole_layer_desired = False
     instance.pothole_layer_applied = {}
     instance.pothole_layer_inflight = {}
+    instance.pothole_layer_retry_initial_sec = 0.25
+    instance.pothole_layer_retry_max_sec = 2.0
+    instance.pothole_layer_retry_limit = 8
+    instance.pothole_layer_retry_count = {}
+    instance.pothole_layer_retry_after = {}
+    instance.pothole_layer_retry_stopped = {}
     return instance
 
 
@@ -747,7 +753,15 @@ def test_launch_navigation2_passes_gui_environment_to_child(
         'log_level:=info',
         'sensors_ready_timeout_sec:=0.75',
     ]
-    assert popen_calls[0][1]['env'] is launch_env
+    child_env = popen_calls[0][1]['env']
+    assert child_env is not launch_env
+    assert child_env['DISPLAY'] == ':0'
+    assert child_env['NAV2_ENV_SENTINEL'] == 'preserved'
+    assert child_env['RMW_IMPLEMENTATION'] == 'rmw_fastrtps_cpp'
+    assert child_env['FASTRTPS_DEFAULT_PROFILES_FILE'] == (
+        '/etc/fastdds/car-jetson.xml')
+    assert child_env['FASTDDS_DEFAULT_PROFILES_FILE'] == (
+        '/etc/fastdds/car-jetson.xml')
     manager.nav2_log_file.close()
 
 
@@ -799,6 +813,9 @@ def test_pothole_ready_cache_is_cleared_for_each_navigation_generation(manager):
     manager.pothole_layer_desired = True
     manager.pothole_layer_applied = {'/local_costmap/local_costmap': True}
     manager.pothole_layer_inflight = {'/local_costmap/local_costmap': True}
+    manager.pothole_layer_retry_count = {'/local_costmap/local_costmap': 4}
+    manager.pothole_layer_retry_after = {'/local_costmap/local_costmap': 20.0}
+    manager.pothole_layer_retry_stopped = {'/local_costmap/local_costmap': True}
 
     generation = manager._begin_start_admission('navigation2')
 
@@ -808,6 +825,9 @@ def test_pothole_ready_cache_is_cleared_for_each_navigation_generation(manager):
     assert not manager.pothole_layer_desired
     assert manager.pothole_layer_applied['/local_costmap/local_costmap'] is None
     assert manager.pothole_layer_inflight['/local_costmap/local_costmap'] is None
+    assert manager.pothole_layer_retry_count['/local_costmap/local_costmap'] == 0
+    assert manager.pothole_layer_retry_after['/local_costmap/local_costmap'] == 0.0
+    assert not manager.pothole_layer_retry_stopped['/local_costmap/local_costmap']
 
 
 def test_nav2_start_does_not_wait_for_pothole_ready(manager):
@@ -824,6 +844,27 @@ def test_nav2_start_does_not_wait_for_pothole_ready(manager):
 
     assert manager.wait_for_process_healthy('navigation2', 18)
     assert manager.process_states['navigation2'] == 'HEALTHY'
+
+
+def test_pothole_layer_waits_for_nav2_health_before_enabling(
+        manager, monkeypatch):
+    manager.process_generations = {'navigation2': 30}
+    manager.process_states = {'navigation2': 'STARTING'}
+    manager.pothole_ready_value = True
+    manager.pothole_ready_received_monotonic = 10.0
+    manager.pothole_layer_health_check_callback = (
+        ProcessManagerNode.pothole_layer_health_check_callback.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers = lambda: None
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: 10.1)
+
+    manager.pothole_layer_health_check_callback()
+    assert not manager.pothole_layer_desired
+
+    manager.process_states['navigation2'] = 'HEALTHY'
+    manager.pothole_layer_health_check_callback()
+    assert manager.pothole_layer_desired
 
 
 def test_pothole_ready_changes_only_optional_layer_state(manager, monkeypatch):
@@ -895,6 +936,9 @@ def test_optional_pothole_state_is_sent_to_both_costmaps(manager):
     manager.pothole_costmap_clients = clients
     manager.pothole_layer_applied = {name: None for name in clients}
     manager.pothole_layer_inflight = {name: None for name in clients}
+    manager.pothole_layer_retry_count = {name: 0 for name in clients}
+    manager.pothole_layer_retry_after = {name: 0.0 for name in clients}
+    manager.pothole_layer_retry_stopped = {name: False for name in clients}
     manager.pothole_layer_desired = True
     manager._pothole_layer_parameter_done = (
         ProcessManagerNode._pothole_layer_parameter_done.__get__(
@@ -912,6 +956,140 @@ def test_optional_pothole_state_is_sent_to_both_costmaps(manager):
     manager._sync_pothole_costmap_layers()
     assert all(client.values[-1] == ('pothole_layer.enabled', False)
                for client in clients.values())
+
+
+def test_missing_optional_layer_is_safely_disabled_without_retry(manager):
+    node_name = '/local_costmap/local_costmap'
+    manager.pothole_layer_applied = {node_name: None}
+    manager.pothole_layer_retry_count = {node_name: 0}
+    manager.pothole_layer_retry_after = {node_name: 0.0}
+    manager.pothole_layer_retry_stopped = {node_name: False}
+    manager._clear_pothole_layer_retry = (
+        ProcessManagerNode._clear_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+    manager._schedule_pothole_layer_retry = (
+        ProcessManagerNode._schedule_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+
+    manager._schedule_pothole_layer_retry(
+        node_name, False,
+        "parameter 'pothole_layer.enabled' cannot be set because it was not declared")
+
+    assert manager.pothole_layer_applied[node_name] is False
+    assert manager.pothole_layer_retry_count[node_name] == 0
+    assert not manager.pothole_layer_retry_stopped[node_name]
+
+
+def test_optional_layer_retry_uses_backoff_and_stops(manager, monkeypatch):
+    node_name = '/local_costmap/local_costmap'
+    now = [10.0]
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: now[0])
+    manager.pothole_layer_retry_initial_sec = 0.25
+    manager.pothole_layer_retry_max_sec = 1.0
+    manager.pothole_layer_retry_limit = 3
+    manager.pothole_layer_desired = True
+    manager.pothole_layer_retry_count = {node_name: 0}
+    manager.pothole_layer_retry_after = {node_name: 0.0}
+    manager.pothole_layer_retry_stopped = {node_name: False}
+    manager._schedule_pothole_layer_retry = (
+        ProcessManagerNode._schedule_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+
+    manager._schedule_pothole_layer_retry(node_name, True, 'not ready')
+    assert manager.pothole_layer_retry_count[node_name] == 1
+    assert manager.pothole_layer_retry_after[node_name] == pytest.approx(10.25)
+    assert not manager.pothole_layer_retry_stopped[node_name]
+
+    now[0] = 11.0
+    manager._schedule_pothole_layer_retry(node_name, True, 'not ready')
+    assert manager.pothole_layer_retry_count[node_name] == 2
+    assert manager.pothole_layer_retry_after[node_name] == pytest.approx(11.5)
+
+    manager._schedule_pothole_layer_retry(node_name, True, 'not ready')
+    assert manager.pothole_layer_retry_count[node_name] == 3
+    assert manager.pothole_layer_retry_stopped[node_name]
+
+
+def test_optional_layer_disable_keeps_retrying_after_enable_limit(
+        manager, monkeypatch):
+    node_name = '/global_costmap/global_costmap'
+    now = [10.0]
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: now[0])
+    manager.pothole_layer_desired = False
+    manager.pothole_layer_retry_initial_sec = 0.25
+    manager.pothole_layer_retry_max_sec = 1.0
+    manager.pothole_layer_retry_limit = 2
+    manager.pothole_layer_retry_count = {node_name: 0}
+    manager.pothole_layer_retry_after = {node_name: 0.0}
+    manager.pothole_layer_retry_stopped = {node_name: False}
+    manager._schedule_pothole_layer_retry = (
+        ProcessManagerNode._schedule_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+
+    manager._schedule_pothole_layer_retry(node_name, False, 'not ready')
+    now[0] = 11.0
+    manager._schedule_pothole_layer_retry(node_name, False, 'not ready')
+    now[0] = 12.0
+    manager._schedule_pothole_layer_retry(node_name, False, 'not ready')
+
+    assert manager.pothole_layer_retry_count[node_name] == 3
+    assert manager.pothole_layer_retry_after[node_name] == pytest.approx(13.0)
+    assert not manager.pothole_layer_retry_stopped[node_name]
+
+
+def test_stale_optional_layer_failure_does_not_delay_current_state(manager):
+    node_name = '/local_costmap/local_costmap'
+    manager.pothole_layer_desired = False
+    manager.pothole_layer_retry_count = {node_name: 4}
+    manager.pothole_layer_retry_after = {node_name: 20.0}
+    manager.pothole_layer_retry_stopped = {node_name: True}
+    manager._clear_pothole_layer_retry = (
+        ProcessManagerNode._clear_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+    manager._schedule_pothole_layer_retry = (
+        ProcessManagerNode._schedule_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+
+    manager._schedule_pothole_layer_retry(
+        node_name, True, 'late enable response failed')
+
+    assert manager.pothole_layer_retry_count[node_name] == 0
+    assert manager.pothole_layer_retry_after[node_name] == 0.0
+    assert not manager.pothole_layer_retry_stopped[node_name]
+
+
+def test_optional_layer_call_exception_uses_same_backoff(manager, monkeypatch):
+    class FailingParameterClient:
+        def service_is_ready(self):
+            return True
+
+        def call_async(self, _request):
+            raise RuntimeError('service transport unavailable')
+
+    node_name = '/local_costmap/local_costmap'
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.time.monotonic', lambda: 10.0)
+    manager.pothole_costmap_clients = {node_name: FailingParameterClient()}
+    manager.pothole_layer_desired = True
+    manager.pothole_layer_applied = {node_name: None}
+    manager.pothole_layer_inflight = {node_name: None}
+    manager.pothole_layer_retry_count = {node_name: 0}
+    manager.pothole_layer_retry_after = {node_name: 0.0}
+    manager.pothole_layer_retry_stopped = {node_name: False}
+    manager._schedule_pothole_layer_retry = (
+        ProcessManagerNode._schedule_pothole_layer_retry.__get__(
+            manager, ProcessManagerNode))
+    manager._sync_pothole_costmap_layers = (
+        ProcessManagerNode._sync_pothole_costmap_layers.__get__(
+            manager, ProcessManagerNode))
+
+    manager._sync_pothole_costmap_layers()
+
+    assert manager.pothole_layer_inflight[node_name] is None
+    assert manager.pothole_layer_retry_count[node_name] == 1
+    assert manager.pothole_layer_retry_after[node_name] == pytest.approx(10.25)
 
 
 def test_runtime_sensor_fault_is_reported_once_per_nav2_generation(manager):

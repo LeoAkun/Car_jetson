@@ -13,6 +13,9 @@ SupplementaryGroups=dialout plugdev
 WorkingDirectory=/home/akun/workspace/Car_jetson
 Environment=HOME=/home/akun
 Environment=CAR_SENSORS_SYSTEMD_OWNER=1
+Environment=RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+Environment=FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fastdds/car-jetson.xml
+Environment=FASTDDS_DEFAULT_PROFILES_FILE=/etc/fastdds/car-jetson.xml
 ExecStart=/bin/bash -lc "source /opt/ros/humble/setup.bash && source /home/akun/workspace/Car_jetson/real_ws/install/setup.bash && exec ros2 launch launch_real sensors.launch.py"
 Restart=on-failure
 RestartSec=5

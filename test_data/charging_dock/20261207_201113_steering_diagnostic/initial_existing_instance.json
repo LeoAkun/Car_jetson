@@ -1,0 +1,17 @@
+{
+  "counts": {
+    "vehicle_status": 381,
+    "imu": 373,
+    "rear_scan": 115
+  },
+  "standalone_state": "DOCKED reason=geometric_alignment",
+  "odometry_state": "invalid_wheel_feedback",
+  "vehicle": {
+    "cur_speed": 0,
+    "left_wheel_speed": 0,
+    "right_wheel_speed": 0,
+    "shift_level": 2,
+    "is_autodrive": false
+  },
+  "ecu_publisher_count": 1
+}

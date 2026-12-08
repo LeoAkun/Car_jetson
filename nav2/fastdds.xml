@@ -12,7 +12,12 @@
             <transport_descriptor>
                 <transport_id>CustomSHMTransport</transport_id>
                 <type>SHM</type>
-                <maxMessageSize>10485760</maxMessageSize>
+                <!-- Keep the RTPS fragment size compatible with default Fast
+                     DDS peers. The segment itself must be much larger than a
+                     1.2-1.5 MiB point-cloud frame. -->
+                <maxMessageSize>65500</maxMessageSize>
+                <segment_size>16777216</segment_size>
+                <port_queue_capacity>1024</port_queue_capacity>
             </transport_descriptor>
         </transport_descriptors>
 

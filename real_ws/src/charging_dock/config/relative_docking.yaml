@@ -67,8 +67,8 @@ relative_docking_controller:
     lock_distance_tolerance: 0.05  # Allow an aligned stop once range <= 1.05m.
     lock_preposition_lead: 0.10  # Shape the live path toward a 1.10m pose first.
     lock_required_by_distance: 0.60  # Abort if still unaligned at this distance.
-    lock_alignment_lateral: 0.005
-    lock_alignment_yaw: 0.00872665  # 0.5 deg.
+    lock_alignment_lateral: 0.03
+    lock_alignment_yaw: 0.02617994  # 1.5 deg.
     # Stop at the first fresh aligned measurement. Once the chassis has
     # actually stopped, stable_duration and lock_min_observations still require
     # an independent multi-scan confirmation before the dock pose is locked.
@@ -98,6 +98,11 @@ relative_docking_controller:
     stopped_speed: 0.01
     stopped_omega: 0.02
     observation_reacquire_timeout: 2.00
+    # Any collision candidate stops immediately. Resume needs distinct fresh
+    # lidar frames showing continuous clearance for this duration while the
+    # chassis is stopped and target/automatic-mode/odometry health is valid.
+    obstacle_clear_duration: 0.50
+    obstacle_clear_min_frames: 3
     stable_duration: 0.50
     minimum_quality: 0.4
     minimum_charge_current: 0.1

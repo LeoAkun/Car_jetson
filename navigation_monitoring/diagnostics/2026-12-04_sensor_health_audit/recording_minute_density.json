@@ -1,0 +1,301 @@
+{
+  "rosout_total": 76085,
+  "rosout_levels": {
+    "20": 5196,
+    "30": 70832,
+    "40": 55,
+    "50": 2
+  },
+  "rosout_loggers": [
+    [
+      "process_manager",
+      70975
+    ],
+    [
+      "lio_sam_imuPreintegration",
+      2145
+    ],
+    [
+      "gnss_converter_node",
+      1391
+    ],
+    [
+      "status_reporter",
+      478
+    ],
+    [
+      "navsat_transform",
+      300
+    ],
+    [
+      "mqtt_task_receiver",
+      244
+    ],
+    [
+      "pcl_localization",
+      159
+    ],
+    [
+      "navigation_manager",
+      94
+    ],
+    [
+      "map_odom_authority",
+      39
+    ],
+    [
+      "lightweight_recorder_2026_12_04_15_56_48",
+      35
+    ],
+    [
+      "nav2_container",
+      34
+    ],
+    [
+      "camera.front_depth_camera",
+      25
+    ],
+    [
+      "height_map_pothole_detector",
+      20
+    ],
+    [
+      "pose_init_node",
+      15
+    ],
+    [
+      "controller_server",
+      15
+    ],
+    [
+      "richbeam_lidar_node0",
+      11
+    ],
+    [
+      "local_costmap.local_costmap",
+      11
+    ],
+    [
+      "richbeam_lidar_node1",
+      10
+    ],
+    [
+      "lock_controller",
+      7
+    ],
+    [
+      "map_server",
+      7
+    ]
+  ],
+  "target_warning_count": 70726,
+  "warning_first": "2026-12-04T15:59:28",
+  "warning_last": "2026-12-04T16:01:55",
+  "warning_samples": [
+    [
+      "2026-12-04T15:59:28",
+      "process_manager",
+      "/local_costmap/local_costmap 未接受坑洞图层参数，将重试: parameter 'pothole_layer.enabled' cannot be set because it was not declared"
+    ],
+    [
+      "2026-12-04T15:59:28",
+      "process_manager",
+      "/local_costmap/local_costmap 未接受坑洞图层参数，将重试: parameter 'pothole_layer.enabled' cannot be set because it was not declared"
+    ],
+    [
+      "2026-12-04T15:59:28",
+      "process_manager",
+      "/local_costmap/local_costmap 未接受坑洞图层参数，将重试: parameter 'pothole_layer.enabled' cannot be set because it was not declared"
+    ]
+  ],
+  "minutes": [
+    {
+      "minute": "2026-12-04 15:56",
+      "cloud": 13,
+      "rosout": 54
+    },
+    {
+      "minute": "2026-12-04 15:57",
+      "cloud": 67,
+      "rosout": 136
+    },
+    {
+      "minute": "2026-12-04 15:58",
+      "cloud": 311,
+      "rosout": 148
+    },
+    {
+      "minute": "2026-12-04 15:59",
+      "cloud": 432,
+      "rosout": 16663,
+      "pothole_warning": 15811
+    },
+    {
+      "minute": "2026-12-04 16:00",
+      "cloud": 409,
+      "rosout": 28903,
+      "pothole_warning": 27940
+    },
+    {
+      "minute": "2026-12-04 16:01",
+      "cloud": 465,
+      "rosout": 28039,
+      "pothole_warning": 26975
+    },
+    {
+      "minute": "2026-12-04 16:02",
+      "cloud": 220,
+      "rosout": 59
+    },
+    {
+      "minute": "2026-12-04 16:03",
+      "cloud": 105,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:04",
+      "cloud": 78,
+      "rosout": 58
+    },
+    {
+      "minute": "2026-12-04 16:05",
+      "cloud": 77,
+      "rosout": 62
+    },
+    {
+      "minute": "2026-12-04 16:06",
+      "cloud": 77,
+      "rosout": 59
+    },
+    {
+      "minute": "2026-12-04 16:07",
+      "cloud": 41,
+      "rosout": 57
+    },
+    {
+      "minute": "2026-12-04 16:08",
+      "cloud": 46,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:09",
+      "cloud": 75,
+      "rosout": 58
+    },
+    {
+      "minute": "2026-12-04 16:10",
+      "cloud": 48,
+      "rosout": 61
+    },
+    {
+      "minute": "2026-12-04 16:11",
+      "cloud": 76,
+      "rosout": 62
+    },
+    {
+      "minute": "2026-12-04 16:12",
+      "cloud": 51,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:13",
+      "cloud": 98,
+      "rosout": 48
+    },
+    {
+      "minute": "2026-12-04 16:14",
+      "cloud": 82,
+      "rosout": 41
+    },
+    {
+      "minute": "2026-12-04 16:15",
+      "cloud": 79,
+      "rosout": 39
+    },
+    {
+      "minute": "2026-12-04 16:16",
+      "cloud": 79,
+      "rosout": 41
+    },
+    {
+      "minute": "2026-12-04 16:17",
+      "cloud": 85,
+      "rosout": 41
+    },
+    {
+      "minute": "2026-12-04 16:18",
+      "cloud": 59,
+      "rosout": 39
+    },
+    {
+      "minute": "2026-12-04 16:19",
+      "cloud": 53,
+      "rosout": 39
+    },
+    {
+      "minute": "2026-12-04 16:20",
+      "cloud": 66,
+      "rosout": 39
+    },
+    {
+      "minute": "2026-12-04 16:21",
+      "cloud": 61,
+      "rosout": 38
+    },
+    {
+      "minute": "2026-12-04 16:22",
+      "cloud": 82,
+      "rosout": 41
+    },
+    {
+      "minute": "2026-12-04 16:23",
+      "cloud": 125,
+      "rosout": 38
+    },
+    {
+      "minute": "2026-12-04 16:24",
+      "cloud": 93,
+      "rosout": 58
+    },
+    {
+      "minute": "2026-12-04 16:25",
+      "cloud": 86,
+      "rosout": 314
+    },
+    {
+      "minute": "2026-12-04 16:26",
+      "cloud": 55,
+      "rosout": 269
+    },
+    {
+      "minute": "2026-12-04 16:27",
+      "cloud": 35,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:28",
+      "cloud": 48,
+      "rosout": 63
+    },
+    {
+      "minute": "2026-12-04 16:29",
+      "cloud": 49,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:30",
+      "cloud": 56,
+      "rosout": 60
+    },
+    {
+      "minute": "2026-12-04 16:31",
+      "cloud": 56,
+      "rosout": 150
+    },
+    {
+      "minute": "2026-12-04 16:32",
+      "cloud": 28,
+      "rosout": 8
+    }
+  ]
+}

@@ -28,6 +28,11 @@ def create_nodes(context):
         geometry = yaml.safe_load(stream)['relative_docking_controller']['ros__parameters']
     dry_run = _boolean(context, 'dry_run')
     calibrated = _boolean(context, 'calibrated')
+    control_context = LaunchConfiguration('control_context').perform(context).strip()
+    if control_context not in ('managed', 'remote_exclusive'):
+        raise ValueError('control_context must be managed or remote_exclusive')
+    command_topic = ('/cmd_vel_remote' if control_context == 'remote_exclusive'
+                     else '/cmd_vel_selected')
     sensors_ready_timeout = float(
         LaunchConfiguration('sensors_ready_timeout_sec').perform(context))
     if sensors_ready_timeout <= 0.0:
@@ -42,6 +47,7 @@ def create_nodes(context):
     nodes = [
         Node(package='charging_dock', executable='command_mux', name='command_mux',
              parameters=[config, frames, {'measured_handoff': True,
+                                          'output_topic': command_topic,
                                           'nav_topic': '/charging_dock_standalone/unused_nav',
                                           'legacy_nav_topic': ''}], output='screen'),
         Node(package='charging_dock', executable='relative_docking_controller',
@@ -49,7 +55,8 @@ def create_nodes(context):
                  'global_frame': local, 'allow_motion': not dry_run,
                  'calibrated': calibrated}], output='screen'),
         Node(package='cmdvel_2_ecu', executable='cmdvel_2_ecu', name='cmdvel_to_ecu',
-             parameters=[ecu_config, {'cmd_vel_topic': '/cmd_vel_selected',
+             parameters=[ecu_config, {'control_context': control_context,
+                                      'cmd_vel_topic': command_topic,
                                       'docking_mode': False, 'docking_max_speed': .10,
                                       'docking_max_steer_deg': 8.,
                                       'docking_ecu_speed_scale': 3.6,
@@ -99,6 +106,7 @@ def generate_launch_description():
         'dock_params': os.path.join(charging, 'config', 'relative_docking.yaml'),
         'hardware_params': os.path.join(standalone, 'config', 'hardware.yaml'),
         'dry_run': 'true', 'calibrated': 'false', 'auto_start': 'true',
+        'control_context': 'managed',
         'start_rear_lidar': 'false', 'start_imu': 'false', 'start_chassis': 'false',
         'publish_rear_tf': 'false',
         'rear_x': '-0.43', 'rear_y': '-0.28', 'rear_z': '0.15',

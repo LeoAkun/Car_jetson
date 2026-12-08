@@ -56,6 +56,9 @@ docking_feedback_odometry:
     # Driver device_type_=1 already publishes ROS-axis angular velocity.
     imu_yaw_rate_sign: 1.0
     feedback_timeout: 0.15
+    # Discard short wheel-speed jumps; repeated jumps trigger existing stop.
+    wheel_speed_jump_threshold: 0.12
+    wheel_speed_outlier_limit: 3
     # Keep the historical parameter name; enabling it now selects the signed
     # wheel source throughout the test, including nonzero main speed during
     # neutral/brake coasting. Stale or invalid wheel feedback still stops.

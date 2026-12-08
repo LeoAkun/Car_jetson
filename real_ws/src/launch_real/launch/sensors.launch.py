@@ -99,9 +99,18 @@ def generate_launch_description():
     ]
 
     return LaunchDescription([
-        DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument(
-            'sensor_data_timeout_sec', default_value='1.0'),
+            'use_sim_time', default_value='false',
+            description=(
+                'Production base sensors and the readiness stamp gate use '
+                'system ROS time; simulation time is not supported by this '
+                'hardware launch')),
+        DeclareLaunchArgument(
+            'sensor_data_timeout_sec', default_value='1.0',
+            description=(
+                'Production system-time freshness window for the initial '
+                'readiness latch and runtime diagnostics warning; it does '
+                'not clear readiness after the latch is set')),
         OpaqueFunction(function=_require_systemd_owner),
         *static_transforms,
         TimerAction(period=0.0, actions=[chassis]),

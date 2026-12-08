@@ -1,0 +1,37 @@
+{
+  "relative_control_snapshot.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/lib/python3.10/site-packages/charging_dock/relative_control.py",
+    "sha256": "d385f5fed62e4de202935a8a0bc04a0dd76ac350c6c1386a739fcf5a32f45739"
+  },
+  "relative_geometry_snapshot.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/lib/python3.10/site-packages/charging_dock/relative_geometry.py",
+    "sha256": "f94051ce4a59cb66ba23a7722dc305abfaff66ca841025ed66ff9da7023d1b2c"
+  },
+  "relative_lidar_snapshot.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/lib/python3.10/site-packages/charging_dock/relative_lidar.py",
+    "sha256": "c555bf7c397d37d73bfa52387974bef42a225bedf295198cae7395f8a434f502"
+  },
+  "relative_docking_node_snapshot.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/lib/python3.10/site-packages/charging_dock/relative_docking_node.py",
+    "sha256": "abbfb512402dd9ffabeb0b457d01dddbb008970686cfa8917d3af3c5f35ed52b"
+  },
+  "feedback_odometry_snapshot.py": {
+    "missing": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock_standalone/lib/python3.10/site-packages/charging_dock_standalone/feedback_odometry.py"
+  },
+  "convert_snapshot.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/cmdvel_2_ecu/lib/python3.10/site-packages/cmdvel_2_ecu/convert.py",
+    "sha256": "f9bf628a48eb79b8fa648d1380e715222c363fbcaefa2aaeedf39bc709ec747a"
+  },
+  "relative_docking.yaml": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/share/charging_dock/config/relative_docking.yaml",
+    "sha256": "2e354025755d8a4209bdbb5e0ae1b11a262ddb0d747de94f8653ea0ac78ac493"
+  },
+  "hardware.yaml": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/config/hardware.yaml",
+    "sha256": "4827cc43239058ee8789964ddec3efda3c49332b6cb32e591a46e85708177861"
+  },
+  "standalone_docking.launch.py": {
+    "source": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/launch/standalone_docking.launch.py",
+    "sha256": "956af8829533a43e5c14ab3c28bee321f189313973f26251d8a6e67522b3ee58"
+  }
+}

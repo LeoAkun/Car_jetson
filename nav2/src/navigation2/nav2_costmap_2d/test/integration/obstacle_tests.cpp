@@ -33,6 +33,7 @@
  */
 
 #include <memory>
+#include <limits>
 #include <string>
 #include <algorithm>
 #include <utility>
@@ -561,6 +562,93 @@ TEST_F(TestNode, testPotholeFreeRayDoesNotTurnUnknownMasterCellsFree)
   EXPECT_EQ(
     layers.getCostmap()->getCost(lethal_mx, lethal_my),
     nav2_costmap_2d::LETHAL_OBSTACLE);
+}
+
+TEST_F(TestNode, testPotholeFootprintClearingCanRemainDisabled)
+{
+  tf2_ros::Buffer tf(node_->get_clock());
+  nav2_costmap_2d::LayeredCostmap layers("frame", false, false);
+  layers.resizeMap(100, 100, 0.1, -5.0, -5.0);
+  std::vector<geometry_msgs::msg::Point> footprint(4);
+  footprint[0].x = -0.4;
+  footprint[0].y = -0.3;
+  footprint[1].x = -0.4;
+  footprint[1].y = 0.3;
+  footprint[2].x = 0.4;
+  footprint[2].y = 0.3;
+  footprint[3].x = 0.4;
+  footprint[3].y = -0.3;
+  layers.setFootprint(footprint);
+
+  auto pothole_layer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  pothole_layer->initialize(&layers, "pothole_footprint", &tf, node_, nullptr);
+  layers.addPlugin(pothole_layer);
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter(
+        "pothole_footprint.footprint_clearing_enabled", false)).successful);
+
+  addObservation(
+    pothole_layer, 0.15, 0.15, MAX_Z / 2, 0.0, 0.0, MAX_Z / 2,
+    true, false);
+  layers.updateMap(0.0, 0.0, 0.0);
+  unsigned int hazard_mx, hazard_my;
+  ASSERT_TRUE(layers.getCostmap()->worldToMap(0.15, 0.15, hazard_mx, hazard_my));
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(hazard_mx, hazard_my),
+    nav2_costmap_2d::LETHAL_OBSTACLE);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter(
+        "pothole_footprint.footprint_clearing_enabled", true)).successful);
+  layers.updateMap(0.0, 0.0, 0.0);
+  EXPECT_EQ(
+    layers.getCostmap()->getCost(hazard_mx, hazard_my),
+    nav2_costmap_2d::FREE_SPACE);
+}
+
+TEST_F(TestNode, testPotholeDisableBoundsStayLocalOnLargeGlobalMap)
+{
+  tf2_ros::Buffer tf(node_->get_clock());
+  nav2_costmap_2d::LayeredCostmap layers("map", false, true);
+  // 100 m square at production resolution: clearing one optional obstacle
+  // must not request a recomputation of this whole global map.
+  layers.resizeMap(2000, 2000, 0.05, -50.0, -50.0);
+  auto pothole_layer = std::make_shared<nav2_costmap_2d::ObstacleLayer>();
+  pothole_layer->initialize(&layers, "pothole_large_map", &tf, node_, nullptr);
+  layers.addPlugin(pothole_layer);
+
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole_large_map.clear_on_toggle", true)).successful);
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole_large_map.dirty_bounds_padding", 0.75)).successful);
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter(
+        "pothole_large_map.footprint_clearing_enabled", false)).successful);
+
+  addObservation(
+    pothole_layer, 1.05, 1.05, MAX_Z / 2, 0.0, 0.0, MAX_Z / 2,
+    true, false);
+  layers.updateMap(0.0, 0.0, 0.0);
+  ASSERT_TRUE(
+    node_->set_parameter(
+      rclcpp::Parameter("pothole_large_map.enabled", false)).successful);
+
+  double min_x = std::numeric_limits<double>::infinity();
+  double min_y = std::numeric_limits<double>::infinity();
+  double max_x = -std::numeric_limits<double>::infinity();
+  double max_y = -std::numeric_limits<double>::infinity();
+  pothole_layer->updateBounds(
+    0.0, 0.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+
+  EXPECT_LE(max_x - min_x, 4.0);
+  EXPECT_LE(max_y - min_y, 4.0);
+  EXPECT_LT(max_x - min_x, layers.getCostmap()->getSizeInMetersX() / 10.0);
+  EXPECT_LT(max_y - min_y, layers.getCostmap()->getSizeInMetersY() / 10.0);
 }
 
 /**

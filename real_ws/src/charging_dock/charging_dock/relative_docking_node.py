@@ -388,7 +388,6 @@ class RelativeDockingNode(Node):
             omega=omega, vehicle_stamp=self.vehicle_time,
             autodrive=bool(vehicle and vehicle.is_autodrive), control_owned=owned,
             charging=self.charging, charge_stamp=self.charge_time)
-        was_terminal = self.core.state in self.core.TERMINAL
         previous_state = self.core.state
         output = self.core.update(inputs)
         if (output.state == 'LOCKED_FINAL_APPROACH'
@@ -405,13 +404,22 @@ class RelativeDockingNode(Node):
                            ('footprint_front', 'footprint_rear', 'footprint_half_width'))
             # Sweep the conservative stopping interval, rather than projecting
             # through the dock for a full second after a valid final stop.
-            sweep_velocity = -max(abs(output.velocity), abs(inputs.speed))
+            planned_velocity = output.velocity
+            planned_omega = output.omega
+            if output.state == 'OBSTACLE_HOLD':
+                # Zero is the commanded hold, but clearance must cover the
+                # path that would be resumed. Otherwise a return just outside
+                # the stationary shell could falsely clear, cause one motion
+                # tick, and immediately retrigger the hold.
+                planned_velocity = self.core.obstacle_resume_velocity
+                planned_omega = self.core.obstacle_resume_omega
+            sweep_velocity = -max(abs(planned_velocity), abs(inputs.speed))
             # Constant-speed sweep with the equivalent stopping distance:
             # v*latency + v^2/(2*braking). This covers the full brake arc.
             sweep_horizon = max(0.05, self.core.config.latency
                                 + abs(sweep_velocity) / (2 * self.core.config.braking))
-            sweep_omega = (sweep_velocity * output.omega / output.velocity
-                           if output.velocity else inputs.omega)
+            sweep_omega = (sweep_velocity * planned_omega / planned_velocity
+                           if planned_velocity else inputs.omega)
             sweeps = [(sweep_velocity, sweep_omega, sweep_horizon)]
             # Gear and the requested reverse command do not determine actual
             # travel direction. Cover measured forward roll as well as the
@@ -446,12 +454,19 @@ class RelativeDockingNode(Node):
                 blocked = blocked or dock_plane_collision(
                     dock_pose.relative_to(goal), 0.0, 0.0, bounds,
                     self.values['collision_margin'])
-            if blocked:
-                if (not was_terminal
-                        and not (self.core.state == 'STOPPING'
-                                 and self.core.final_state == 'FAILED')):
-                    self.core._stop(now, 'FAILED', 'swept_footprint_obstacle')
-                    output = self.core._output()
+            scan_stamp = (stamp_sec(scan_state[0].header.stamp)
+                          if scan_state and scan_fresh else None)
+            if output.state == 'OBSTACLE_HOLD':
+                output = self.core.update_obstacle_clearance(
+                    inputs, blocked, scan_stamp)
+            elif blocked and output.state not in (
+                    'IDLE', 'STOPPING', 'WAIT_CHARGE') + tuple(self.core.TERMINAL):
+                # A single collision candidate still commands zero on this
+                # exact control tick. It is now a recoverable safety hold,
+                # rather than an immediate terminal action failure.
+                self.core.enter_obstacle_hold(
+                    now, resume_velocity=output.velocity, resume_omega=output.omega)
+                output = self.core._output()
         command = Twist()
         if (owned and self.values['allow_motion'] and not self.goal.request.dry_run
                 and self.core.config.calibrated):

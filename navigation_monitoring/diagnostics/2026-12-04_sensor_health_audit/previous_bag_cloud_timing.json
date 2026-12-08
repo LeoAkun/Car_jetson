@@ -1,0 +1,71 @@
+{
+  "2026-11-29_18-13-56": {
+    "duration_sec": 1893.901369994,
+    "count": 10997,
+    "avg_hz": 5.806004565081885,
+    "max_receive_gap_sec": 24.599597226,
+    "p95_gap_sec": 0.399151612,
+    "p99_gap_sec": 1.102228839,
+    "gaps_gt_0_5": 339,
+    "gaps_gt_0_8": 205,
+    "gaps_gt_1": 165,
+    "header_max_gap_sec": 24.599928855895996,
+    "header_p99_sec": 0.8001270294189453,
+    "header_count": 10997
+  },
+  "2026-12-01_12-17-26": {
+    "duration_sec": 672.008476194,
+    "count": 5575,
+    "avg_hz": 8.29453823494759,
+    "max_receive_gap_sec": 2.057790835,
+    "p95_gap_sec": 0.209775607,
+    "p99_gap_sec": 0.400433108,
+    "gaps_gt_0_5": 20,
+    "gaps_gt_0_8": 4,
+    "gaps_gt_1": 3,
+    "header_max_gap_sec": 1.1005001068115234,
+    "header_p99_sec": 0.40001893043518066,
+    "header_count": 5575
+  },
+  "2026-12-01_12-52-38": {
+    "duration_sec": 77.506333449,
+    "count": 686,
+    "avg_hz": 8.837987420095642,
+    "max_receive_gap_sec": 7.11442715,
+    "p95_gap_sec": 0.110376244,
+    "p99_gap_sec": 0.200446804,
+    "gaps_gt_0_5": 1,
+    "gaps_gt_0_8": 1,
+    "gaps_gt_1": 1,
+    "header_max_gap_sec": 7.138361930847168,
+    "header_p99_sec": 0.20055723190307617,
+    "header_count": 686
+  },
+  "2026-12-02_12-32-48": {
+    "duration_sec": 1249.804720331,
+    "count": 11261,
+    "avg_hz": 9.009407483288978,
+    "max_receive_gap_sec": 1.704471782,
+    "p95_gap_sec": 0.200054103,
+    "p99_gap_sec": 0.289813386,
+    "gaps_gt_0_5": 5,
+    "gaps_gt_0_8": 2,
+    "gaps_gt_1": 1,
+    "header_max_gap_sec": 1.6995339393615723,
+    "header_p99_sec": 0.2995328903198242,
+    "header_count": 11261
+  },
+  "2026-12-04_15-56-48": {
+    "count": 3966,
+    "interval_count": 3965,
+    "average_hz": 1.8710751240023045,
+    "p50_interval_sec": 0.198697721,
+    "p95_interval_sec": 2.199493831,
+    "p99_interval_sec": 4.499497703,
+    "max_interval_sec": 13.249302803,
+    "gaps_gt_0_5": 1053,
+    "gaps_gt_0_8": 751,
+    "gaps_gt_1": 620,
+    "gaps_gt_1_percent": 15.636822194199244
+  }
+}

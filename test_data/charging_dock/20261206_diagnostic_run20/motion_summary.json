@@ -1,0 +1,103 @@
+{
+  "counts": {
+    "/ecu": 7506,
+    "/docking_feedback_odometry/state": 5355,
+    "/charging_dock/local_odom": 5355,
+    "/cmd_vel_selected": 5354,
+    "/vehicle_status": 10619,
+    "/laser/scan_back": 3152,
+    "/cmd_vel_dock": 2654,
+    "/standalone_docking/state": 2123,
+    "/charging_dock/observation": 1325,
+    "/charging_dock/state": 1115,
+    "/charging_dock/dock/_action/feedback": 1115,
+    "/charging_dock/emergency_stop": 41
+  },
+  "transitions": [
+    {
+      "t": 1.8217228040002738,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 3.0227921330001664,
+      "topic": "/standalone_docking/state",
+      "state": "IDLE reason=waiting_for_start"
+    },
+    {
+      "t": 61.01501177399996,
+      "topic": "/standalone_docking/state",
+      "state": "WAIT_SENSORS reason="
+    },
+    {
+      "t": 61.54351808399997,
+      "topic": "/standalone_docking/state",
+      "state": "SENDING reason="
+    },
+    {
+      "t": 61.5670659110001,
+      "topic": "/standalone_docking/state",
+      "state": "DOCKING reason="
+    },
+    {
+      "t": 62.6915716540002,
+      "topic": "/charging_dock/state",
+      "state": "PRECHECK reason=dock_observation_invalid"
+    },
+    {
+      "t": 63.36592747300028,
+      "topic": "/charging_dock/state",
+      "state": "APPROACH reason="
+    },
+    {
+      "t": 106.7127104440001,
+      "topic": "/standalone_docking/state",
+      "state": "STOPPED reason=operator_stop"
+    },
+    {
+      "t": 106.71556680000003,
+      "topic": "/charging_dock/state",
+      "state": "STOPPING reason=cancelled"
+    },
+    {
+      "t": 107.24200664900036,
+      "topic": "/charging_dock/state",
+      "state": "CANCELED reason=cancelled"
+    }
+  ],
+  "final_vehicle": {
+    "header": {
+      "stamp": {
+        "sec": 1796545656,
+        "nanosec": 11230663
+      },
+      "frame_id": ""
+    },
+    "cur_speed": 0.0,
+    "cur_steer": 0.27000004053115845,
+    "left_wheel_speed": -0.0,
+    "right_wheel_speed": 0.0,
+    "wheel_direction": 1,
+    "shift_level": 2,
+    "drive_mode": 1,
+    "is_autodrive": true,
+    "p_status": true
+  },
+  "final_ecu": {
+    "header": {
+      "stamp": {
+        "sec": 1796545656,
+        "nanosec": 6018810
+      },
+      "frame_id": "base_link"
+    },
+    "motor": 0.0,
+    "steer": 0.0,
+    "brake": true,
+    "set_torque": false,
+    "rear_wheel_flag": true,
+    "shift": 2
+  },
+  "final_state": "STOPPED reason=operator_stop",
+  "start_service_called": false
+}

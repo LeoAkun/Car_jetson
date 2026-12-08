@@ -1,0 +1,49 @@
+{
+  "quick_check": "ok",
+  "messages": 149399,
+  "first_ros_ns": 1796647990501862450,
+  "last_ros_ns": 1796648239880672204,
+  "duration_sec": 249.378809754,
+  "topics": {
+    "/charging_dock/control_owned": 11325,
+    "/charging_dock/dock/_action/feedback": 4123,
+    "/charging_dock/dock/_action/status": 3,
+    "/charging_dock/emergency_stop": 0,
+    "/charging_dock/local_odom": 11302,
+    "/charging_dock/observation": 4887,
+    "/charging_dock/state": 4123,
+    "/cmd_vel_dock": 5663,
+    "/cmd_vel_remote": 11325,
+    "/docking_feedback_odometry/state": 11325,
+    "/ecu": 11332,
+    "/imu": 24673,
+    "/laser/scan_back": 7354,
+    "/rosout": 27,
+    "/sensors_ready": 1231,
+    "/standalone_docking/state": 4530,
+    "/tf": 11302,
+    "/tf_static": 7,
+    "/vehicle_status": 24867
+  },
+  "checks": {
+    "stop_confirmation.json": {
+      "ecu_publishers": 1,
+      "vehicle_count": 303,
+      "ecu_count": 151,
+      "all_vehicle_and_wheel_speeds_zero": true,
+      "all_ecu_zero_neutral_brake": true
+    },
+    "after_shutdown.json": {
+      "ecu_publishers": 0,
+      "vehicle_count": 303,
+      "ecu_count": 0,
+      "all_vehicle_and_wheel_speeds_zero": false,
+      "all_ecu_zero_neutral_brake": null
+    },
+    "final_stationary_check.json": {
+      "ecu_publishers": 0,
+      "vehicle_count": 304,
+      "all_vehicle_and_wheel_speeds_zero": true
+    }
+  }
+}

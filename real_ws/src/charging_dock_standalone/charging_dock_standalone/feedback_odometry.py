@@ -14,6 +14,7 @@ from tf2_ros import TransformBroadcaster
 from yunle_msgs.msg import VehicleStatus
 
 from charging_dock.relative_geometry import age_valid, integrate, Pose2
+from charging_dock.wheel_speed_guard import WheelSpeedJumpGuard
 
 
 def seconds(stamp):
@@ -32,13 +33,18 @@ class Estimate:
 class FeedbackIntegrator:
     """Reject gaps after initialization; restarting requires a new parked P0."""
 
-    def __init__(self, timeout=.15):
+    def __init__(self, timeout=.15, wheel_speed_jump_threshold=.12,
+                 wheel_speed_outlier_limit=3):
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError('invalid feedback timeout')
         self.timeout = timeout
         self.estimate = None
         self.failed = False
         self.reason = 'waiting_for_can_and_imu'
+        self.wheel_guard = WheelSpeedJumpGuard(
+            max_delta_mps=wheel_speed_jump_threshold,
+            consecutive_limit=wheel_speed_outlier_limit,
+            sample_gap_limit=timeout)
 
     def update(self, now, vehicle_stamp, imu_stamp, speed_kmh, gear, omega,
                wheel_speeds=None):
@@ -59,22 +65,42 @@ class FeedbackIntegrator:
         elif not 0 <= speed_kmh / 3.6 <= .5 or abs(omega) > 2.:
             reason = 'feedback_outside_test_limits'
         elif wheel_speeds is not None and (
-                not all(math.isfinite(v) for v in wheel_speeds)
-                or max(abs(v) for v in wheel_speeds) > .5):
+                not all(math.isfinite(v) for v in wheel_speeds)):
             reason = 'invalid_wheel_feedback'
         elif not use_wheels and speed_kmh > 1e-6 and gear not in (1, 3):
             reason = 'moving_without_direction_feedback'
-        if not reason and use_wheels:
-            # Front wheel feedback is signed m/s. Preserve measured coasting
-            # after neutral/brake and forward roll in reverse. The selected
-            # gear does not establish the direction of actual motion.
-            # Wheel asymmetry alone is allowed; integrate the signed mean.
-            speed = sum(wheel_speeds) / 2
-            if abs(speed) > .01 and (gear not in (1, 2, 3)
-                                     or (gear == 1 and speed < 0)):
-                reason = 'wheel_direction_disagrees_with_gear'
         stamp = min(vehicle_stamp, imu_stamp)
         previous = self.estimate
+        if not reason and use_wheels:
+            wheel_status = self.wheel_guard.update(stamp, wheel_speeds)
+            if wheel_status == WheelSpeedJumpGuard.DUPLICATE:
+                # The timer can run faster than CAN. Never integrate the same
+                # acquisition sample twice.
+                return None
+            if wheel_status == WheelSpeedJumpGuard.OUT_OF_ORDER:
+                reason = 'feedback_time_discontinuity'
+                self.reason = reason
+                self.failed = previous is not None
+                return None
+            if wheel_status == WheelSpeedJumpGuard.SUSPECT:
+                self.reason = 'suspect_wheel_speed_jump'
+                return None
+            if wheel_status == WheelSpeedJumpGuard.PERSISTENT:
+                reason = 'persistent_wheel_speed_jump'
+                self.reason = reason
+                self.failed = previous is not None
+                return None
+            if max(abs(value) for value in wheel_speeds) > .5:
+                reason = 'invalid_wheel_feedback'
+            else:
+                # Front wheel feedback is signed m/s. Preserve measured coasting
+                # after neutral/brake and forward roll in reverse. The selected
+                # gear does not establish the direction of actual motion.
+                # Wheel asymmetry alone is allowed; integrate the signed mean.
+                speed = sum(wheel_speeds) / 2
+                if abs(speed) > .01 and (gear not in (1, 2, 3)
+                                         or (gear == 1 and speed < 0)):
+                    reason = 'wheel_direction_disagrees_with_gear'
         if previous is not None and (stamp < previous.stamp
                                      or stamp - previous.stamp > self.timeout):
             reason = 'feedback_time_discontinuity'
@@ -102,6 +128,8 @@ class FeedbackOdometry(Node):
             'local_frame': 'dock_odom', 'base_frame': 'base_link',
             'imu_frame': 'imu_link', 'imu_topic': '/imu',
             'imu_yaw_rate_sign': 1.0, 'feedback_timeout': .15,
+            'wheel_speed_jump_threshold': .12,
+            'wheel_speed_outlier_limit': 3,
             # Historical parameter name retained for launch/config compatibility.
             # When enabled, valid signed wheel feedback is used at all speeds.
             'zero_speed_wheel_fallback': False,
@@ -109,10 +137,13 @@ class FeedbackOdometry(Node):
             self.declare_parameter(name, default)
         self.values = {p.name: p.value for p in self.get_parameters([
             'local_frame', 'base_frame', 'imu_frame', 'imu_topic',
-            'imu_yaw_rate_sign', 'feedback_timeout', 'zero_speed_wheel_fallback'])}
+            'imu_yaw_rate_sign', 'feedback_timeout', 'wheel_speed_jump_threshold',
+            'wheel_speed_outlier_limit', 'zero_speed_wheel_fallback'])}
         if self.values['imu_yaw_rate_sign'] not in (-1., 1.):
             raise ValueError('imu_yaw_rate_sign must be -1 or 1')
-        self.core = FeedbackIntegrator(self.values['feedback_timeout'])
+        self.core = FeedbackIntegrator(
+            self.values['feedback_timeout'], self.values['wheel_speed_jump_threshold'],
+            self.values['wheel_speed_outlier_limit'])
         self.vehicle = self.imu = None
         self.vehicle_stamp = self.imu_stamp = -math.inf
         self.last_now = None

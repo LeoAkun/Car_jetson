@@ -45,6 +45,8 @@ GUI_ENVIRONMENT_KEYS = (
     'DBUS_SESSION_BUS_ADDRESS',
 )
 
+DEFAULT_FASTDDS_PROFILES_FILE = '/etc/fastdds/car-jetson.xml'
+
 
 class ProcessManagerNode(Node):
     def __init__(self):
@@ -70,6 +72,18 @@ class ProcessManagerNode(Node):
             0.0, float(pm_params.get('liosam_recovery_grace_sec', 5.0)))
         self.lifecycle_query_timeout = pm_params.get('lifecycle_query_timeout', 1.0)
         self.shutdown_timeout = pm_params.get('shutdown_timeout', 10.0)
+        self.launch_sigint_grace_sec = float(
+            pm_params.get('launch_sigint_grace_sec', 7.0))
+        if (not math.isfinite(self.launch_sigint_grace_sec) or
+                self.launch_sigint_grace_sec < 0.0):
+            raise ValueError(
+                'launch_sigint_grace_sec must be finite and non-negative')
+        self.fastdds_profiles_file = str(pm_params.get(
+            'fastdds_profiles_file', DEFAULT_FASTDDS_PROFILES_FILE))
+        if not os.path.isfile(self.fastdds_profiles_file):
+            raise ValueError(
+                f'fastdds_profiles_file does not exist: '
+                f'{self.fastdds_profiles_file}')
         self.sensors_ready_timeout_sec = float(
             pm_params.get('sensors_ready_timeout_sec', 0.75))
         if self.sensors_ready_timeout_sec <= 0.0:
@@ -79,6 +93,24 @@ class ProcessManagerNode(Node):
         if (not math.isfinite(self.pothole_ready_timeout_sec) or
                 self.pothole_ready_timeout_sec <= 0.0):
             raise ValueError('pothole_ready_timeout_sec must be positive')
+        self.pothole_layer_retry_initial_sec = float(
+            pm_params.get('pothole_layer_retry_initial_sec', 0.25))
+        self.pothole_layer_retry_max_sec = float(
+            pm_params.get('pothole_layer_retry_max_sec', 2.0))
+        self.pothole_layer_retry_limit = int(
+            pm_params.get('pothole_layer_retry_limit', 8))
+        if (not math.isfinite(self.pothole_layer_retry_initial_sec) or
+                self.pothole_layer_retry_initial_sec <= 0.0):
+            raise ValueError(
+                'pothole_layer_retry_initial_sec must be positive')
+        if (not math.isfinite(self.pothole_layer_retry_max_sec) or
+                self.pothole_layer_retry_max_sec <
+                self.pothole_layer_retry_initial_sec):
+            raise ValueError(
+                'pothole_layer_retry_max_sec must be finite and no smaller '
+                'than pothole_layer_retry_initial_sec')
+        if self.pothole_layer_retry_limit <= 0:
+            raise ValueError('pothole_layer_retry_limit must be positive')
 
         self.required_process_patterns = {
             'navigation2': tuple(pm_params.get(
@@ -190,6 +222,18 @@ class ProcessManagerNode(Node):
         self.pothole_layer_inflight = {
             '/local_costmap/local_costmap': None,
             '/global_costmap/global_costmap': None,
+        }
+        self.pothole_layer_retry_count = {
+            '/local_costmap/local_costmap': 0,
+            '/global_costmap/global_costmap': 0,
+        }
+        self.pothole_layer_retry_after = {
+            '/local_costmap/local_costmap': 0.0,
+            '/global_costmap/global_costmap': 0.0,
+        }
+        self.pothole_layer_retry_stopped = {
+            '/local_costmap/local_costmap': False,
+            '/global_costmap/global_costmap': False,
         }
         self.enforce_ecu_publisher_health = True
 
@@ -328,6 +372,22 @@ class ProcessManagerNode(Node):
             self.pothole_layer_applied[node_name] = None
         for node_name in getattr(self, 'pothole_layer_inflight', {}):
             self.pothole_layer_inflight[node_name] = None
+        self._reset_pothole_layer_retry_state()
+
+    def _reset_pothole_layer_retry_state(self):
+        """Allow a fresh bounded retry sequence after state/generation changes."""
+        node_names = set(getattr(self, 'pothole_layer_applied', {}))
+        node_names.update(getattr(self, 'pothole_costmap_clients', {}))
+        retry_count = getattr(self, 'pothole_layer_retry_count', {})
+        retry_after = getattr(self, 'pothole_layer_retry_after', {})
+        retry_stopped = getattr(self, 'pothole_layer_retry_stopped', {})
+        for node_name in node_names:
+            retry_count[node_name] = 0
+            retry_after[node_name] = 0.0
+            retry_stopped[node_name] = False
+        self.pothole_layer_retry_count = retry_count
+        self.pothole_layer_retry_after = retry_after
+        self.pothole_layer_retry_stopped = retry_stopped
 
     def pothole_ready_callback(self, message: Bool):
         self.pothole_ready_value = bool(message.data)
@@ -342,7 +402,7 @@ class ProcessManagerNode(Node):
             state = self.process_states.get('navigation2')
             navigation_active = (
                 generation is not None and
-                state in ('STARTING', 'HEALTHY', 'DEGRADED'))
+                state in ('HEALTHY', 'DEGRADED'))
             ready_value = self.pothole_ready_value
             received = self.pothole_ready_received_monotonic
 
@@ -351,6 +411,7 @@ class ProcessManagerNode(Node):
             0.0 <= time.monotonic() - received <= self.pothole_ready_timeout_sec)
         if fresh_ready != getattr(self, 'pothole_layer_desired', False):
             self.pothole_layer_desired = fresh_ready
+            self._reset_pothole_layer_retry_state()
             self.get_logger().info(
                 '坑洞 costmap 图层切换为启用' if fresh_ready else
                 '坑洞 costmap 图层切换为禁用（ready=false/超时/无导航任务）')
@@ -362,10 +423,17 @@ class ProcessManagerNode(Node):
         clients = getattr(self, 'pothole_costmap_clients', {})
         inflight = getattr(self, 'pothole_layer_inflight', {})
         applied = getattr(self, 'pothole_layer_applied', {})
+        retry_after = getattr(self, 'pothole_layer_retry_after', {})
+        retry_stopped = getattr(self, 'pothole_layer_retry_stopped', {})
+        now = time.monotonic()
         for node_name, client in clients.items():
             if inflight.get(node_name) is not None:
                 continue
             if applied.get(node_name) is desired:
+                continue
+            if retry_stopped.get(node_name, False):
+                continue
+            if now < retry_after.get(node_name, 0.0):
                 continue
             if not client.service_is_ready():
                 continue
@@ -380,8 +448,8 @@ class ProcessManagerNode(Node):
             try:
                 future = client.call_async(request)
             except Exception as exc:
-                self.get_logger().warning(
-                    f'{node_name} 坑洞图层参数请求失败，将重试: {exc}')
+                self._schedule_pothole_layer_retry(
+                    node_name, desired, str(exc))
                 continue
             inflight[node_name] = desired
             future.add_done_callback(
@@ -398,14 +466,70 @@ class ProcessManagerNode(Node):
             success = bool(results) and all(item.successful for item in results)
             if success:
                 applied[node_name] = requested
+                self._clear_pothole_layer_retry(node_name)
             else:
                 reason = '; '.join(item.reason for item in results)
-                self.get_logger().warning(
-                    f'{node_name} 未接受坑洞图层参数，将重试: {reason}')
+                self._schedule_pothole_layer_retry(
+                    node_name, requested, reason)
         except Exception as exc:
+            self._schedule_pothole_layer_retry(
+                node_name, requested, str(exc))
+
+    def _clear_pothole_layer_retry(self, node_name):
+        getattr(self, 'pothole_layer_retry_count', {})[node_name] = 0
+        getattr(self, 'pothole_layer_retry_after', {})[node_name] = 0.0
+        getattr(self, 'pothole_layer_retry_stopped', {})[node_name] = False
+
+    def _schedule_pothole_layer_retry(self, node_name, requested, reason):
+        """Back off optional-layer writes without ever giving up fail-safe disable."""
+        applied = getattr(self, 'pothole_layer_applied', {})
+        desired = bool(getattr(self, 'pothole_layer_desired', False))
+        if requested is not desired:
+            # The heartbeat changed while this request was in flight.  Its
+            # failure says nothing about the current desired state; let the
+            # next health tick issue the current request immediately.
+            self._clear_pothole_layer_retry(node_name)
+            return
+        if not requested and 'not declared' in reason.lower():
+            # An absent optional layer is already safely disabled.  Treating
+            # this as success also prevents a tight callback retry loop while
+            # a costmap is still being configured or does not provide it.
+            applied[node_name] = False
+            self._clear_pothole_layer_retry(node_name)
+            self.get_logger().info(
+                f'{node_name} 未声明坑洞图层；按安全禁用状态处理')
+            return
+
+        retry_count = getattr(self, 'pothole_layer_retry_count', {})
+        retry_after = getattr(self, 'pothole_layer_retry_after', {})
+        retry_stopped = getattr(self, 'pothole_layer_retry_stopped', {})
+        attempt = retry_count.get(node_name, 0) + 1
+        retry_count[node_name] = attempt
+        limit = int(getattr(self, 'pothole_layer_retry_limit', 8))
+        if requested and attempt >= limit:
+            retry_stopped[node_name] = True
             self.get_logger().warning(
-                f'{node_name} 坑洞图层参数响应失败，将重试: {exc}')
-        self._sync_pothole_costmap_layers()
+                f'{node_name} 坑洞图层参数连续失败 {attempt} 次，'
+                f'停止本代导航启用重试并保持安全禁用: {reason}')
+            return
+
+        initial = float(getattr(
+            self, 'pothole_layer_retry_initial_sec', 0.25))
+        maximum = float(getattr(
+            self, 'pothole_layer_retry_max_sec', 2.0))
+        # Bound the exponent as well as the result: fail-safe disable retries
+        # may continue for the whole navigation generation.
+        delay = min(maximum, initial * (2 ** min(attempt - 1, 30)))
+        retry_after[node_name] = time.monotonic() + delay
+        if not requested and attempt == limit:
+            self.get_logger().warning(
+                f'{node_name} 坑洞图层禁用连续失败 {attempt} 次；'
+                f'导航继续运行，并以 {delay:.2f}s 间隔持续请求禁用和清理: '
+                f'{reason}')
+        elif attempt < limit:
+            self.get_logger().warning(
+                f'{node_name} 未接受坑洞图层参数；{delay:.2f}s 后重试 '
+                f'({attempt}/{limit}): {reason}')
 
     def _sensor_start_gate(self, process_name: str) -> bool:
         ready, reason = self.sensors_ready_now()
@@ -824,6 +948,12 @@ class ProcessManagerNode(Node):
             self.pothole_layer_applied = {}
         if not hasattr(self, 'pothole_layer_inflight'):
             self.pothole_layer_inflight = {}
+        if not hasattr(self, 'pothole_layer_retry_count'):
+            self.pothole_layer_retry_count = {}
+        if not hasattr(self, 'pothole_layer_retry_after'):
+            self.pothole_layer_retry_after = {}
+        if not hasattr(self, 'pothole_layer_retry_stopped'):
+            self.pothole_layer_retry_stopped = {}
         if not hasattr(self, 'external_process_guard_enabled'):
             # Unit-test instances created with __new__ opt in explicitly.
             self.external_process_guard_enabled = False
@@ -1135,14 +1265,20 @@ class ProcessManagerNode(Node):
                 # generation's ready=True in ProcessManager's cache.
                 self._reset_pothole_readiness_for_generation()
 
+            launch_env = dict(popen_kwargs.get('env') or os.environ)
+            profiles_file = str(getattr(
+                self, 'fastdds_profiles_file',
+                DEFAULT_FASTDDS_PROFILES_FILE))
+            launch_env['RMW_IMPLEMENTATION'] = 'rmw_fastrtps_cpp'
+            launch_env['FASTRTPS_DEFAULT_PROFILES_FILE'] = profiles_file
+            launch_env['FASTDDS_DEFAULT_PROFILES_FILE'] = profiles_file
+            popen_kwargs['env'] = launch_env
+
             instance_id = ''
             if process_name == 'liosam':
                 instance_id = uuid.uuid4().hex
-                launch_env = dict(
-                    popen_kwargs.get('env') or os.environ)
                 launch_env['LIO_SAM_INSTANCE_ID'] = instance_id
                 launch_env['LIO_SAM_GENERATION'] = str(generation)
-                popen_kwargs['env'] = launch_env
 
             process = subprocess.Popen(command, **popen_kwargs)
             pgid = self._capture_process_group(process)
@@ -2012,27 +2148,67 @@ class ProcessManagerNode(Node):
             return False
 
         timeout = max(0.0, float(getattr(self, 'shutdown_timeout', 10.0)))
-        shutdown_deadline = time.monotonic() + timeout
-        graceful_deadline = min(
-            shutdown_deadline,
-            time.monotonic() + min(2.0, timeout * 0.7),
-        )
+        shutdown_started = time.monotonic()
+        shutdown_deadline = shutdown_started + timeout
+        sigint_grace = max(
+            0.0, float(getattr(self, 'launch_sigint_grace_sec', 7.0)))
+        sigint_deadline = min(
+            shutdown_deadline, shutdown_started + sigint_grace)
 
         try:
             self.get_logger().info(
                 f'正在关闭进程组: {process_name}, pgid={pgid}')
 
             members = self._live_process_group_members(pgid)
+            sent_sigint = False
             if members:
+                parent_pid = getattr(process, 'pid', None)
+                if parent_pid is not None and self._parent_is_running(process):
+                    try:
+                        # Every managed stack is started by ``ros2 launch``.
+                        # Let its parent handle SIGINT first so launch_ros and
+                        # Fast DDS can tear down nodes, participants and SHM
+                        # state in their normal shutdown order.
+                        os.kill(parent_pid, signal.SIGINT)
+                        sent_sigint = True
+                        self.get_logger().info(
+                            f'已向 {process_name} launch父进程 pid={parent_pid} '
+                            f'发送SIGINT，等待最多'
+                            f'{max(0.0, sigint_deadline - time.monotonic()):.1f}s')
+                    except ProcessLookupError:
+                        pass
+
+            if not sent_sigint:
+                # There is no launch parent left to perform orderly cleanup.
+                # Do not spend the SIGINT grace period waiting on orphaned
+                # children that never received a signal.
+                sigint_deadline = time.monotonic()
+
+            if self._wait_for_process_group_exit(
+                    pgid, process, sigint_deadline):
+                self.get_logger().info(
+                    f'{process_name} 进程组 pgid={pgid} 已通过SIGINT正常关闭')
+                self._forget_process(
+                    process_name, preserve_fault,
+                    expected_process=process,
+                    expected_generation=generation,
+                )
+                return True
+
+            remaining = sorted(self._live_process_group_members(pgid))
+            if remaining:
+                self.get_logger().warning(
+                    f'{process_name} SIGINT宽限期结束，进程组仍有成员 '
+                    f'{remaining}，升级为SIGTERM')
                 try:
                     os.killpg(pgid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
 
             if self._wait_for_process_group_exit(
-                    pgid, process, graceful_deadline):
+                    pgid, process, shutdown_deadline):
                 self.get_logger().info(
-                    f'{process_name} 进程组 pgid={pgid} 已全部关闭')
+                    f'{process_name} 进程组 pgid={pgid} 已通过SIGTERM关闭')
                 self._forget_process(
                     process_name, preserve_fault,
                     expected_process=process,
@@ -2042,14 +2218,20 @@ class ProcessManagerNode(Node):
 
             remaining = sorted(self._live_process_group_members(pgid))
             self.get_logger().warning(
-                f'{process_name} 进程组仍有成员 {remaining}，正在强制终止')
+                f'{process_name} 总关闭时限结束，进程组仍有成员 '
+                f'{remaining}，正在以SIGKILL强制终止')
             try:
                 os.killpg(pgid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
 
+            # The graceful budget may already be exhausted.  Keep a small,
+            # bounded reap window after SIGKILL so a successful forced stop is
+            # not incorrectly retained as a live failed instance.
+            force_kill_deadline = time.monotonic() + min(
+                1.0, max(0.1, timeout * 0.1))
             if self._wait_for_process_group_exit(
-                    pgid, process, shutdown_deadline):
+                    pgid, process, force_kill_deadline):
                 self._forget_process(
                     process_name, preserve_fault,
                     expected_process=process,

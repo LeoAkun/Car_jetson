@@ -1,0 +1,119 @@
+{
+  "docking_to_docked_seconds": 166.05169969999406,
+  "approach_to_docked_seconds": 164.24879849499848,
+  "prelock_seconds": 79.88664666100522,
+  "locked_to_docked_seconds": 84.36215183399327,
+  "initial_lateral_projection": {
+    "formula": "e_y = dock_x * sin(dock_yaw) - dock_y * cos(dock_yaw); zero receiver/target y offsets",
+    "angle_term_m": {
+      "count": 15,
+      "min": 0.021568585452243154,
+      "max": 0.04442671635335059,
+      "mean": 0.03195959559652198,
+      "std": 0.007640810528694537
+    },
+    "position_term_m": {
+      "count": 15,
+      "min": 0.0030631274470014716,
+      "max": 0.0036452784707759326,
+      "mean": 0.0033478425552680305,
+      "std": 0.00018387763903548933
+    },
+    "total_m": {
+      "count": 15,
+      "min": 0.024658415995668287,
+      "max": 0.048071994824126524,
+      "mean": 0.03530743815179001,
+      "std": 0.007817538371439068
+    },
+    "note": "Projection of pre-motion published observations, not independent physical alignment truth."
+  },
+  "prelock_body_yaw_change_deg": {
+    "count": 3986,
+    "min": -7.472688371823208,
+    "max": 0.024120578517335074,
+    "mean": -3.2598417346022885,
+    "std": 2.1680246018878035
+  },
+  "obstacle_holds": [
+    {
+      "start_t": 161.30649213400466,
+      "end_t": 162.39460152600077,
+      "duration_s": 1.0881093919961131,
+      "resume_state": "LOCKED_FINAL_APPROACH reason=obstacle_cleared_resume"
+    },
+    {
+      "start_t": 168.63049792200036,
+      "end_t": 169.6787706880059,
+      "duration_s": 1.0482727660055389,
+      "resume_state": "LOCKED_FINAL_APPROACH reason=obstacle_cleared_resume"
+    },
+    {
+      "start_t": 181.90394322700013,
+      "end_t": 183.02609174600366,
+      "duration_s": 1.122148519003531,
+      "resume_state": "LOCKED_FINAL_APPROACH reason=obstacle_cleared_resume"
+    }
+  ],
+  "feedback_counts_match_bag": true,
+  "static_imu_z_deg_per_second": {
+    "count": 5023,
+    "min": -0.17316315800532842,
+    "max": 0.10522324632089174,
+    "mean": -0.02849852571394203,
+    "std": 0.044049009034885685
+  },
+  "static_bias_times_locked_duration_deg": -2.4041969533245386,
+  "static_imu_window": {
+    "start_t": 15,
+    "end_t": 65.22493495600065,
+    "ecu": 2511,
+    "nonzero_ecu": 0,
+    "vehicle": 5022,
+    "main_nonzero": 0
+  },
+  "static_bias_times_last_complete_scan_since_lock_deg": -2.104998495277213,
+  "lock_to_live_divergence": {
+    "locked_dock_local_pose_reconstructed": [
+      -2.4941019760658647,
+      0.15039019444202506,
+      -0.03116039414673498
+    ],
+    "reconstruction_std": [
+      9.120242525113868e-07,
+      2.645633141360343e-05,
+      2.581968311876317e-05
+    ],
+    "sample_count": 2073,
+    "last_complete_scan": {
+      "t": 220.97499884800345,
+      "source_ros_time": 1796648158.9909515,
+      "distance_m": 0.732551857342803,
+      "quality": 0.893563985824585,
+      "live_dock_y_m": 0.03272186879001789,
+      "predicted_dock_y_m": 0.0014132396447373852,
+      "live_dock_yaw_deg": -3.256067056790761,
+      "predicted_dock_yaw_deg": -0.14115832989545365,
+      "local_dock_delta_x_m": -0.0006458774893779856,
+      "local_dock_delta_y_m": 0.03130713292549289,
+      "local_dock_delta_yaw_deg": -3.1149087268953073,
+      "live_receiver_lateral_error_m": 0.008938807212455395,
+      "predicted_receiver_lateral_error_m": 0.00039013323460758425
+    },
+    "local_dock_delta_y_m": {
+      "count": 2073,
+      "min": -0.001618603437410271,
+      "max": 0.03515239569022818,
+      "mean": 0.01666627083711864,
+      "std": 0.009343441333151832
+    },
+    "local_dock_delta_yaw_deg": {
+      "count": 2073,
+      "min": -4.355750959835665,
+      "max": 0.601080844652739,
+      "mean": -1.1020241395641044,
+      "std": 0.9895702777407485
+    },
+    "note": "Locked target reconstructed from initial locked feedback and nearest received odometry. Subsequent observations use odometry interpolated at scan source timestamps. Disagreement combines odometry, perception and calibration errors; neither estimate is independent ground truth."
+  }
+}

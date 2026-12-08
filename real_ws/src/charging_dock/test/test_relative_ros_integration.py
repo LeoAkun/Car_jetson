@@ -24,9 +24,10 @@ import yaml
 from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from geometry_msgs.msg import TransformStamped, Twist
 from sensor_msgs.msg import LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 from yunle_msgs.msg import Ecu, VehicleStatus
 from charging_dock_msgs.action import Dock
@@ -52,7 +53,9 @@ class Harness:
         parameters = docking_parameters()
         parameters['relative_docking_controller']['ros__parameters'].update(
             allow_motion=True, calibrated=True)
-        parameters['cmdvel_to_ecu'] = {'ros__parameters': {'cmd_vel_topic': '/cmd_vel_selected'}}
+        parameters['cmdvel_to_ecu'] = {'ros__parameters': {
+            'cmd_vel_topic': '/cmd_vel_selected',
+            'sensors_ready_timeout_sec': .75}}
         config.write_text(yaml.safe_dump(parameters))
         rclpy.init(args=['--ros-args', '--params-file', str(config)])
         self.executor = SingleThreadedExecutor()
@@ -70,6 +73,13 @@ class Harness:
         self.scan_pub = self.hub.create_publisher(LaserScan, '/laser/scan_back', 10)
         self.vehicle_pub = self.hub.create_publisher(VehicleStatus, '/vehicle_status', 10)
         self.nav_pub = self.hub.create_publisher(Twist, '/cmd_vel', 10)
+        health_qos = QoSProfile(depth=1)
+        health_qos.reliability = ReliabilityPolicy.RELIABLE
+        health_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        self.localization_pub = self.hub.create_publisher(
+            String, '/lio_sam/map_odom_status', health_qos)
+        self.sensors_ready_pub = self.hub.create_publisher(
+            Bool, '/sensors_ready', 10)
         self.ecus = []
         self.hub.create_subscription(Ecu, '/ecu', self.ecus.append, 10)
         self.observations = []
@@ -79,6 +89,7 @@ class Harness:
         self.base = Pose2()
         self.velocity = 0.
         self.vehicle_speed = 0.
+        self.wheel_speeds = (0., 0.)
         self.vehicle_gear = Ecu.SHIFT_R
         self.front_obstacle = False
         self.scanning = True
@@ -109,8 +120,11 @@ class Harness:
         vehicle.header.stamp = stamp
         vehicle.is_autodrive = True
         vehicle.cur_speed = self.vehicle_speed
+        vehicle.left_wheel_speed, vehicle.right_wheel_speed = self.wheel_speeds
         vehicle.shift_level = self.vehicle_gear
         self.vehicle_pub.publish(vehicle)
+        self.localization_pub.publish(String(data='ACTIVE'))
+        self.sensors_ready_pub.publish(Bool(data=True))
         if self.scanning:
             t = stamp.sec + stamp.nanosec / 1e9
             fake = scan_faces(t, base=self.base, sensor=self.sensor,
@@ -409,7 +423,7 @@ def test_neutral_coast_with_nonzero_main_speed_waits_then_locks(harness):
 def test_first_live_scan_alignment_stops_before_formal_lock_confirmation(harness):
     h = harness
     h.dock.values['nominal_dock_distance'] = 1.
-    h.back_plate = Pose2(-1.057, .02)
+    h.back_plate = Pose2(-1.057, .04)
     states = []
     h.hub.create_subscription(String, '/charging_dock/state',
                               lambda msg: states.append(msg.data.split()[0]), 10)
@@ -417,6 +431,9 @@ def test_first_live_scan_alignment_stops_before_formal_lock_confirmation(harness
     h.spin_until(lambda: h.dock.last_output is not None
                  and h.dock.last_output.velocity < 0.)
     assert h.dock.get_parameter('lock_stop_on_first_alignment').value is True
+    assert h.dock.get_parameter('lock_alignment_lateral').value == pytest.approx(.03)
+    assert h.dock.get_parameter('lock_alignment_yaw').value == pytest.approx(
+        math.radians(1.5))
     assert h.dock.get_parameter('lock_alignment_duration').value == .5
     until = time.monotonic() + .65
     h.spin_until(lambda: time.monotonic() >= until)
@@ -444,21 +461,69 @@ def test_first_live_scan_alignment_stops_before_formal_lock_confirmation(harness
     assert result.result().status == 5
 
 
-def test_actual_forward_roll_checks_front_stopping_sweep_during_reverse_command(harness):
+def test_actual_forward_roll_obstacle_holds_then_clear_scans_resume_reverse(harness):
     h = harness
     handle = h.start(False)
+    result = handle.get_result_async()
     h.spin_until(lambda: any(m.motor > .02 for m in h.ecus))
     # TF provides direction. Retain the larger measured CAN magnitude for
     # stopping distance instead of assuming its reverse gear determines sign.
     h.velocity = .025
     h.vehicle_speed = .144  # 0.04 m/s, larger than the TF estimate.
     h.front_obstacle = True
-    h.spin_until(lambda: h.dock.core.state == 'STOPPING')
+    h.spin_until(lambda: h.dock.core.state == 'OBSTACLE_HOLD')
     assert h.dock.core.reason == 'swept_footprint_obstacle'
     assert h.dock.last_longitudinal_speed > 0.
     assert h.dock.last_output.velocity == 0.
+    assert not result.done()
+
+    # A persistent return remains a stopped hold instead of completing the
+    # action as FAILED. Model the measured chassis stop before removing it.
+    stopped_at = time.monotonic()
     h.velocity = 0.
     h.vehicle_speed = 0.
-    result = handle.get_result_async()
+    until = time.monotonic() + .25
+    h.spin_until(lambda: time.monotonic() >= until)
+    assert h.dock.core.state == 'OBSTACLE_HOLD'
+    assert not result.done()
+
+    h.front_obstacle = False
+    h.spin_until(lambda: h.dock.core.state != 'OBSTACLE_HOLD')
+    assert time.monotonic() - stopped_at >= .45
+    assert h.dock.core.state in ('APPROACH', 'FINAL_APPROACH')
+    assert h.dock.last_output.reason == 'obstacle_cleared_resume'
+    assert h.dock.last_output.velocity == 0.
+    assert not result.done()
+    h.spin_until(lambda: h.dock.last_output.velocity < 0.)
+    assert abs(h.dock.last_output.velocity) <= .006
+
+    cancel = handle.cancel_goal_async()
+    h.spin_until(cancel.done)
     h.spin_until(result.done)
-    assert result.result().result.message == 'swept_footprint_obstacle'
+    assert result.result().status == 5
+
+
+def test_formal_controller_uses_pose_feedback_not_wheel_speed_outliers(harness):
+    h = harness
+    handle = h.start(False)
+    result = handle.get_result_async()
+    h.spin_until(lambda: any(m.motor > .02 for m in h.ecus))
+    h.velocity = -.03
+    h.vehicle_speed = .108  # 0.03 m/s, consistent with simulated odometry.
+    h.wheel_speeds = (-.45, -.45)  # Deliberate CAN wheel-field outlier.
+
+    h.spin_until(lambda: h.dock.last_output is not None
+                 and h.dock.last_output.velocity < -.01)
+    until = time.monotonic() + .15
+    h.spin_until(lambda: time.monotonic() >= until)
+    assert h.dock.core.state in ('APPROACH', 'FINAL_APPROACH')
+    assert h.dock.core.reason != 'actual_motion_limit'
+    assert h.dock.last_output.velocity < 0.
+
+    h.velocity = 0.
+    h.vehicle_speed = 0.
+    h.wheel_speeds = (0., 0.)
+    cancel = handle.cancel_goal_async()
+    h.spin_until(cancel.done)
+    h.spin_until(result.done)
+    assert result.result().status == 5

@@ -56,11 +56,18 @@ process_manager:
     health_failure_threshold: 3      # 连续失败次数，避免DDS短暂抖动触发误报
     liosam_recovery_grace_sec: 5.0   # 预积分曾就绪后短暂重同步的等待窗口（秒）
     lifecycle_query_timeout: 1.0     # 查询全部Nav2生命周期状态的最长等待时间
-    shutdown_timeout: 10.0           # 进程关闭超时时间（秒）
+    shutdown_timeout: 10.0           # SIGINT/SIGTERM两阶段关闭总上限（秒）
+    launch_sigint_grace_sec: 7.0     # 先让ros2 launch正常清理DDS/SHM，再升级SIGTERM
+    fastdds_profiles_file: "/etc/fastdds/car-jetson.xml"  # 与基础传感器统一UDP/SHM配置
     # ProcessManager与最终ECU转换节点共用这一心跳超时。
     sensors_ready_timeout_sec: 0.75
     # 坑洞感知只控制可选costmap图层；超时后关闭并清理该图层，不结束导航。
     pothole_ready_timeout_sec: 0.75
+    # 可选图层参数写入失败时指数退避。启用达到上限后停止本代导航重试；
+    # 安全禁用则按最大间隔持续重试，直到图层确认关闭并触发清理。
+    pothole_layer_retry_initial_sec: 0.25
+    pothole_layer_retry_max_sec: 2.0
+    pothole_layer_retry_limit: 8
     navigation2_required_processes:
       - "component_container_isolated"
       - "/lib/charging_dock/command_mux"

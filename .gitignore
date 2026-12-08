@@ -4,9 +4,26 @@ rosbag2_*/
 **/log/
 *dataset/
 **/__pycache__/
+**/.pytest_cache/
+*.pyc
 bag/
 **/cache/
 **/.vscode/
 *.log
 .git
 *.pcd
+
+# ROS bag recordings and their metadata
+/navigation_monitoring/**/*.bag
+/navigation_monitoring/**/*.db3
+/navigation_monitoring/**/*.db3-shm
+/navigation_monitoring/**/*.db3-wal
+/navigation_monitoring/**/*.mcap
+/navigation_monitoring/**/metadata.yaml
+/test_data/charging_dock/**/*.bag
+/test_data/charging_dock/**/*.db3
+/test_data/charging_dock/**/*.db3-shm
+/test_data/charging_dock/**/*.db3-wal
+/test_data/charging_dock/**/*.mcap
+/test_data/charging_dock/**/metadata.yaml
+**/motion_trace.jsonl

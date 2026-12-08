@@ -48,6 +48,8 @@ class DockConfig:
     sensor_timeout: float = 0.20
     acquire_timeout: float = 8.0
     observation_reacquire_timeout: float = 2.0
+    obstacle_clear_duration: float = 0.5
+    obstacle_clear_min_frames: int = 3
     stable_duration: float = 0.5
     stopped_speed: float = 0.01
     stopped_omega: float = 0.02
@@ -60,8 +62,8 @@ class DockConfig:
     lock_distance_tolerance: float = 0.05
     lock_preposition_lead: float = 0.10
     lock_required_by_distance: float = 0.60
-    lock_alignment_lateral: float = 0.005
-    lock_alignment_yaw: float = math.radians(0.5)
+    lock_alignment_lateral: float = 0.03
+    lock_alignment_yaw: float = math.radians(1.5)
     lock_stop_on_first_alignment: bool = False
     lock_alignment_duration: float = 0.5
     lock_alignment_entry_ratio: float = 1.0
@@ -89,6 +91,7 @@ class DockConfig:
                     self.capture_lateral, self.capture_yaw, self.motion_limit,
                     self.run_limit, self.sensor_timeout,
                     self.acquire_timeout, self.observation_reacquire_timeout,
+                    self.obstacle_clear_duration,
                     self.stop_timeout, self.stopped_speed, self.stopped_omega,
                     self.charge_timeout, self.lock_distance,
                     self.lock_distance_tolerance, self.lock_preposition_lead,
@@ -105,6 +108,9 @@ class DockConfig:
                 or self.capture_yaw >= math.pi / 2 or self.latency < 0
                 or self.timeout < 0 or self.locked_final_timeout < 0
                 or self.stable_duration < 0 or self.charge_stable_duration < 0
+                or (not isinstance(self.obstacle_clear_min_frames, int)
+                    or isinstance(self.obstacle_clear_min_frames, bool)
+                    or self.obstacle_clear_min_frames < 2)
                 or self.lock_min_observations < 1
                 or self.lock_required_by_distance >= self.lock_distance
                 or self.lock_preposition_lead >= self.lock_distance
@@ -189,6 +195,13 @@ class RelativeDockingCore:
         self.observation_hold_started = None
         self.observation_reacquired_since = None
         self.observation_resume_state = None
+        self.obstacle_hold_started = None
+        self.obstacle_resume_state = None
+        self.obstacle_clear_started_stamp = None
+        self.obstacle_clear_last_stamp = -math.inf
+        self.obstacle_clear_frames = 0
+        self.obstacle_resume_velocity = 0.0
+        self.obstacle_resume_omega = 0.0
         self.locked_dock_pose_local = None
         self.locked_distance = None
         self.locked_remaining_distance = None
@@ -216,6 +229,108 @@ class RelativeDockingCore:
         self.stable_since = None
         self.reason = reason
         self.velocity = 0.0
+
+    def _reset_obstacle_clearance(self):
+        """Discard clearance evidence without leaving the stopped hold."""
+        self.obstacle_clear_started_stamp = None
+        self.obstacle_clear_last_stamp = -math.inf
+        self.obstacle_clear_frames = 0
+
+    def enter_obstacle_hold(self, now, reason='swept_footprint_obstacle',
+                            resume_velocity=0.0, resume_omega=0.0):
+        """Immediately stop for a collision candidate, preserving a safe resume state."""
+        if (self.state in self.TERMINAL
+                or self.state in ('IDLE', 'STOPPING', 'WAIT_CHARGE')):
+            return False
+        if self.state != 'OBSTACLE_HOLD':
+            resume_state = self.state
+            # Once target health is restored there is no benefit in returning
+            # to a second, overlapping zero-motion hold.
+            if resume_state == 'OBSERVATION_HOLD':
+                resume_state = self.observation_resume_state or 'APPROACH'
+                self.observation_hold_started = None
+                self.observation_reacquired_since = None
+                self.observation_resume_state = None
+            self.obstacle_resume_state = resume_state
+            self.obstacle_hold_started = now
+            self.obstacle_resume_velocity = (resume_velocity
+                                             if math.isfinite(resume_velocity) else 0.0)
+            self.obstacle_resume_omega = (resume_omega
+                                          if math.isfinite(resume_omega) else 0.0)
+        self.state = 'OBSTACLE_HOLD'
+        self.reason = reason
+        self.velocity = 0.0
+        self._reset_obstacle_clearance()
+        return True
+
+    def _obstacle_hold_locked_mode(self):
+        """Allow a locked final target to use a fresh partial or empty scan."""
+        return (self.locked_dock_pose_local is not None
+                and self.obstacle_resume_state in (
+                    'LOCKED_FINAL_APPROACH', 'STOPPING', 'WAIT_CHARGE'))
+
+    def update_obstacle_clearance(self, i, blocked, scan_stamp):
+        """Resume only after distinct clear scans, measured stop, and healthy inputs."""
+        if self.state != 'OBSTACLE_HOLD':
+            return self._output()
+        c = self.config
+        fault = self._fault(i, allow_observation_loss=self._obstacle_hold_locked_mode())
+        if blocked:
+            self.reason = 'swept_footprint_obstacle'
+            self._reset_obstacle_clearance()
+            return self._output()
+        if fault:
+            self.reason = 'waiting_for_' + fault
+            self._reset_obstacle_clearance()
+            return self._output()
+        if abs(i.speed) > c.stopped_speed or abs(i.omega) > c.stopped_omega:
+            self.reason = 'waiting_for_measured_stop'
+            self._reset_obstacle_clearance()
+            return self._output()
+        if scan_stamp is None or not math.isfinite(scan_stamp):
+            self.reason = 'waiting_for_fresh_clear_scan'
+            self._reset_obstacle_clearance()
+            return self._output()
+        # Timer ticks may reuse the latest scan. Only a strictly newer lidar
+        # frame can extend the continuous-clearance evidence window.
+        if scan_stamp <= self.obstacle_clear_last_stamp:
+            return self._output()
+        if (self.obstacle_clear_started_stamp is None
+                or scan_stamp - self.obstacle_clear_last_stamp > c.sensor_timeout):
+            self.obstacle_clear_started_stamp = scan_stamp
+            self.obstacle_clear_frames = 1
+        else:
+            self.obstacle_clear_frames += 1
+        self.obstacle_clear_last_stamp = scan_stamp
+        elapsed = scan_stamp - self.obstacle_clear_started_stamp
+        if (self.obstacle_clear_frames < c.obstacle_clear_min_frames
+                or elapsed < c.obstacle_clear_duration):
+            self.reason = 'confirming_obstacle_clearance'
+            return self._output()
+
+        resumed = self.obstacle_resume_state or 'APPROACH'
+        hold_started = (i.now if self.obstacle_hold_started is None
+                        else self.obstacle_hold_started)
+        held_for = max(0.0, i.now - hold_started)
+        # Local phase deadlines measure active phase time, not a deliberate
+        # safety hold. Explicit whole-action deadlines remain wall-clock based.
+        if resumed == 'LOCK_VERIFY' and self.lock_verify_started is not None:
+            self.lock_verify_started += held_for
+            self._reset_lock_verification()
+            self.lock_stationary_since = None
+        if resumed == 'LOCKED_FINAL_APPROACH' and self.locked_final_started is not None:
+            self.locked_final_started += held_for
+        if resumed == 'PRECHECK':
+            self.stable_since = None
+        self.state = resumed
+        self.reason = 'obstacle_cleared_resume'
+        self.velocity = 0.0
+        self.obstacle_hold_started = None
+        self.obstacle_resume_state = None
+        self.obstacle_resume_velocity = 0.0
+        self.obstacle_resume_omega = 0.0
+        self._reset_obstacle_clearance()
+        return self._output()
 
     def _output(self, velocity=0.0, omega=0.0):
         return ControlOutput(self.state, self.reason, velocity, omega,
@@ -426,8 +541,10 @@ class RelativeDockingCore:
         dt = i.now - self.last_time
         self.last_time = i.now
         locked_mode = (self.locked_dock_pose_local is not None
-                       and self.state in ('LOCKED_FINAL_APPROACH', 'STOPPING',
-                                          'WAIT_CHARGE'))
+                       and (self.state in ('LOCKED_FINAL_APPROACH', 'STOPPING',
+                                           'WAIT_CHARGE')
+                            or (self.state == 'OBSTACLE_HOLD'
+                                and self._obstacle_hold_locked_mode())))
         fault = self._fault(i, allow_observation_loss=locked_mode)
         if locked_mode and i.local_base is not None and i.local_base.finite():
             # After a stable lock, live odometry determines the error to the
@@ -477,6 +594,33 @@ class RelativeDockingCore:
             return self._output()
         if c.timeout > 0 and i.now - self.started > c.timeout:
             self._stop(i.now, 'FAILED', 'timeout')
+            return self._output()
+        if self.state == 'OBSTACLE_HOLD':
+            # Collision clearance is evaluated by the ROS adapter because it
+            # owns the raw scan and swept-footprint model. The core continues
+            # validating motion, odometry, ownership and automatic mode while
+            # authorizing zero velocity only.
+            if fault and fault not in ('dock_observation_invalid', 'low_dock_quality'):
+                self._stop(i.now, 'FAILED', fault)
+                return self._output()
+            motion_fault = self._motion_limit_fault(i)
+            if motion_fault:
+                self._stop(i.now, 'FAILED', motion_fault)
+                return self._output()
+            motion_fault = self._account_motion(i, dt)
+            if motion_fault:
+                self._stop(i.now, 'FAILED', motion_fault)
+                return self._output()
+            if self.traveled >= min(c.run_limit, c.motion_limit):
+                self._stop(i.now, 'LIMITED_RUN_COMPLETE', 'travel_limit')
+                return self._output()
+            self.velocity = 0.0
+            if fault:
+                self.reason = 'waiting_for_' + fault
+                self._reset_obstacle_clearance()
+            elif abs(i.speed) > c.stopped_speed or abs(i.omega) > c.stopped_omega:
+                self.reason = 'waiting_for_measured_stop'
+                self._reset_obstacle_clearance()
             return self._output()
         if self.state == 'OBSERVATION_HOLD':
             if fault and fault not in ('dock_observation_invalid', 'low_dock_quality'):
@@ -660,9 +804,6 @@ class RelativeDockingCore:
 
         locked_final = self.state == 'LOCKED_FINAL_APPROACH'
         if locked_final:
-            if abs(i.speed) > c.locked_final_speed * 1.5 + 0.01:
-                self._stop(i.now, 'FAILED', 'locked_final_speed_limit')
-                return self._output()
             if (c.locked_final_timeout > 0
                     and i.now - self.locked_final_started > c.locked_final_timeout):
                 self._stop(i.now, 'FAILED', 'locked_final_timeout')

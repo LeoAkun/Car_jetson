@@ -28,6 +28,22 @@ def context_with_defaults(module):
     return context
 
 
+def resolved_overrides(node, context):
+    result = {}
+    for item in node._Node__parameters:
+        if not isinstance(item, dict):
+            continue
+        for key, value in item.items():
+            key = (''.join(part.perform(context) for part in key).strip()
+                   if isinstance(key, tuple) else key)
+            value = (''.join(part.perform(context) for part in value).strip()
+                     if isinstance(value, tuple) else value)
+            if isinstance(value, str):
+                value = value.splitlines()[0]
+            result[key] = value
+    return result
+
+
 def test_default_graph_reuses_base_sensors_and_has_no_navigation():
     module = launch_module()
     nodes = [n for n in module.create_nodes(context_with_defaults(module)) if isinstance(n, Node)]
@@ -57,3 +73,20 @@ def test_motion_requires_explicit_calibration_and_external_sensors_can_be_reused
         context.launch_configurations[name] = 'false'
     nodes = [n for n in module.create_nodes(context) if isinstance(n, Node)]
     assert len(nodes) == 5
+
+
+def test_remote_exclusive_context_routes_mux_and_converter_to_remote_topic():
+    module = launch_module()
+    context = context_with_defaults(module)
+    context.launch_configurations.update(
+        control_context='remote_exclusive', dry_run='false', calibrated='true')
+    nodes = [n for n in module.create_nodes(context) if isinstance(n, Node)]
+    assert nodes[0].node_package == 'charging_dock'
+    assert nodes[2].node_package == 'cmdvel_2_ecu'
+    mux, converter = nodes[0], nodes[2]
+    mux_parameters = resolved_overrides(mux, context)
+    converter_parameters = resolved_overrides(converter, context)
+
+    assert mux_parameters['output_topic'] == '/cmd_vel_remote'
+    assert converter_parameters['control_context'] == 'remote_exclusive'
+    assert converter_parameters['cmd_vel_topic'] == '/cmd_vel_remote'

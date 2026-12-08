@@ -1,0 +1,10 @@
+{
+  "control_context": "remote_exclusive",
+  "command_topic": "/cmd_vel_remote",
+  "auto_start": false,
+  "dry_run": false,
+  "calibrated": true,
+  "sensors_ready_timeout_sec": 0.75,
+  "requested": "One authorized docking test; diagnose pre-lock steering oscillations; no tuning or control changes",
+  "recorder_deadline_seconds": 420
+}

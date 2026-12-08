@@ -1,0 +1,128 @@
+[
+  {
+    "epoch": 1796370574.9678102,
+    "time": "2026-12-04T15:49:34.967",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 7,
+    "message": "[ERROR] [1796370574.967810250] [process_manager]: 拒绝启动 nav2_init_pose: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796370588.6231027,
+    "time": "2026-12-04T15:49:48.623",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 28,
+    "message": "[ERROR] [1796370588.623102631] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796370957.263312,
+    "time": "2026-12-04T15:55:57.263",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 57,
+    "message": "[ERROR] [1796370957.263312040] [process_manager]: liosam启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796370992.1772163,
+    "time": "2026-12-04T15:56:32.177",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 89,
+    "message": "[ERROR] [1796370992.177216314] [process_manager]: liosam启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796371000.8073046,
+    "time": "2026-12-04T15:56:40.807",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 113,
+    "message": "[ERROR] [1796371000.807304666] [process_manager]: 拒绝启动 re_localization: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796371008.0005383,
+    "time": "2026-12-04T15:56:48.000",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 133,
+    "message": "[ERROR] [1796371008.000538260] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796371050.6489286,
+    "time": "2026-12-04T15:57:30.648",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 155,
+    "message": "[ERROR] [1796371050.648928532] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796371315.4224505,
+    "time": "2026-12-04T16:01:55.422",
+    "file": "/home/akun/.ros/log/python3_97154_1796370496715.log",
+    "line": 70849,
+    "message": "[ERROR] [1796371315.422450482] [process_manager]: navigation2健康检查失败: startup health check timed out: missing ROS services: /follow_waypoints/_action/send_goal"
+  },
+  {
+    "epoch": 1796372718.386742,
+    "time": "2026-12-04T16:25:18.386",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 8,
+    "message": "[ERROR] [1796372718.386742170] [process_manager]: nav2_init_pose健康检查失败: nav2_init_pose启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796372739.3709822,
+    "time": "2026-12-04T16:25:39.370",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 34,
+    "message": "[ERROR] [1796372739.370982087] [process_manager]: nav2_init_pose健康检查失败: nav2_init_pose启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796372760.1736696,
+    "time": "2026-12-04T16:26:00.173",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 57,
+    "message": "[ERROR] [1796372760.173669536] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796372769.1006603,
+    "time": "2026-12-04T16:26:09.100",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 78,
+    "message": "[ERROR] [1796372769.100660278] [process_manager]: 拒绝启动 re_localization: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796372775.4876125,
+    "time": "2026-12-04T16:26:15.487",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 98,
+    "message": "[ERROR] [1796372775.487612461] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796372815.492122,
+    "time": "2026-12-04T16:26:55.492",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 120,
+    "message": "[ERROR] [1796372815.492121985] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796373070.1023998,
+    "time": "2026-12-04T16:31:10.102",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 142,
+    "message": "[ERROR] [1796373070.102399869] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796373381.351898,
+    "time": "2026-12-04T16:36:21.351",
+    "file": "/home/akun/.ros/log/python3_104424_1796372698324.log",
+    "line": 180,
+    "message": "[ERROR] [1796373381.351898018] [process_manager]: navigation2健康检查失败: startup health check timed out: missing ROS services: /follow_waypoints/_action/send_goal"
+  },
+  {
+    "epoch": 1796374639.1573644,
+    "time": "2026-12-04T16:57:19.157",
+    "file": "/home/akun/.ros/log/python3_106737_1796374019630.log",
+    "line": 55,
+    "message": "[ERROR] [1796374639.157364439] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  },
+  {
+    "epoch": 1796374651.5084784,
+    "time": "2026-12-04T16:57:31.508",
+    "file": "/home/akun/.ros/log/python3_106737_1796374019630.log",
+    "line": 77,
+    "message": "[ERROR] [1796374651.508478401] [process_manager]: re_localization健康检查失败: 重定位启动期间传感器失效: /sensors_ready 报告基础传感器不可用"
+  }
+]

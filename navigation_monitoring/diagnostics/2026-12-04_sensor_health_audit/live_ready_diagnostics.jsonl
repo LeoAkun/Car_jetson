@@ -1,0 +1,390 @@
+{"time": "2026-12-04T17:12:17.929+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:17.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:18.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:18.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:18.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:18.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:18.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:18.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:19.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:19.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:19.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:19.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:19.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:19.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:20.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:20.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:20.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:20.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:20.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:20.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:21.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:21.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:21.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:21.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:21.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:21.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:22.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:22.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:22.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:22.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:22.740+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:22.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:23.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:23.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:23.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:23.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:23.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:23.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:24.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:24.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:24.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:24.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:24.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:24.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:25.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:25.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:25.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:25.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:25.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:25.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:26.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:26.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:26.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:26.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:26.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:26.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:27.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:27.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:27.340+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:27.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:27.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:27.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:28.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:28.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:28.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:28.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:28.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:28.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:29.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:29.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:29.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:29.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:29.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:29.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:30.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:30.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:30.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:30.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:30.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:30.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:31.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:31.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:31.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:31.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:31.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:31.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:32.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:32.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:32.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:32.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:32.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:32.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:33.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:33.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:33.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:33.540+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:33.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:33.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:34.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:34.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:34.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:34.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:34.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:34.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:35.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:35.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:35.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:35.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:35.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:35.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:36.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:36.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:36.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:36.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:36.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:36.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:37.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:37.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:37.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:37.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:37.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:37.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:38.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:38.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:38.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:38.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:38.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:38.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:39.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:39.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:39.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:39.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:39.740+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:39.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:40.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:40.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:40.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:40.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:40.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:40.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:41.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:41.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:41.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:41.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:41.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:41.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:42.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:42.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:42.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:42.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:42.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:42.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:43.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:43.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:43.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:43.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:43.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:43.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:44.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:44.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:44.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:44.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:44.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:44.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:45.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:45.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:45.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:45.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:45.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:45.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:46.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:46.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:46.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:46.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:46.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:46.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:47.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:47.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:47.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:47.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:47.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:47.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:48.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:48.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:48.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:48.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:48.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:48.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:49.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:49.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:49.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:49.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:49.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:49.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:50.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:50.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:50.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:50.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:50.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:50.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:51.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:51.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:51.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:51.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:51.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:51.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:52.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:52.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:52.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:52.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:52.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:52.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:53.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:53.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:53.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:53.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:53.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:53.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:54.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:54.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:54.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:54.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:54.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:54.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:55.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:55.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:55.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:55.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:55.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:55.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:56.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:56.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:56.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:56.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:56.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:56.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:57.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:57.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:57.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:57.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:57.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:57.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:58.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:58.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:58.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:58.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:58.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:58.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:59.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:59.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:12:59.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:59.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:59.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:12:59.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:00.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:00.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:00.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:00.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:00.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:00.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:01.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:01.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:01.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:01.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:01.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:01.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:02.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:02.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:02.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:02.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:02.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:02.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:03.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:03.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:03.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:03.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:03.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:03.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:04.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:04.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:04.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:04.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:04.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:04.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:05.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:05.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:05.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:05.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:05.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:05.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:06.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:06.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:06.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:06.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:06.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:06.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:07.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:07.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:07.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:07.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:07.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:07.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:08.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:08.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:08.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:08.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:08.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:08.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:09.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:09.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:09.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:09.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:09.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:09.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:10.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:10.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:10.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:10.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:10.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:10.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:11.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:11.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:11.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:11.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:11.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:11.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:12.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:12.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:12.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:12.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:12.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:12.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:13.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:13.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:13.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:13.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:13.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:13.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:14.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:14.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:14.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:14.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:14.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:14.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:15.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:15.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:15.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:15.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:15.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:15.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:16.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:16.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:16.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:16.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:16.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:16.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:17.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:17.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:17.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:17.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:17.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:17.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:18.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:18.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:18.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:18.542+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:18.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:18.941+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:19.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:19.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:19.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:19.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:19.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:19.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:20.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:20.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:20.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:20.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:20.742+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:20.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:21.142+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:21.143+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:21.342+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:21.541+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:21.741+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:21.942+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:22.141+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:22.142+08:00", "kind": "diagnostic", "level": 0, "message": "ready", "values": {"sensor_data_timeout_sec": "1.0", "ready": "true"}}
+{"time": "2026-12-04T17:13:22.341+08:00", "kind": "ready", "ready": true}
+{"time": "2026-12-04T17:13:22.541+08:00", "kind": "ready", "ready": true}

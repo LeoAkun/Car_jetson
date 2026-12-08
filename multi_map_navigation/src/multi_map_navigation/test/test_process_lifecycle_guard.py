@@ -1,3 +1,4 @@
+import signal
 import threading
 
 from multi_map_navigation.process_manager import ProcessManagerNode
@@ -44,6 +45,7 @@ def make_manager():
     manager.confirmed_healthy_processes = set()
     manager.health_failure_threshold = 1
     manager.shutdown_timeout = 0.0
+    manager.launch_sigint_grace_sec = 0.0
     manager.startup_delay = 0.0
     manager.map_dir = '/maps'
     manager.fault_pub = FakePublisher()
@@ -132,9 +134,15 @@ def test_untracked_residual_cannot_be_reported_as_shutdown_success():
 def test_spawn_immediately_records_pgid_and_map(monkeypatch):
     manager = make_manager()
     child = FakeProcess(303)
+    popen_calls = []
+
+    def fake_popen(command, **kwargs):
+        popen_calls.append((command, kwargs))
+        return child
+
     monkeypatch.setattr(
         'multi_map_navigation.process_manager.subprocess.Popen',
-        lambda *_args, **_kwargs: child,
+        fake_popen,
     )
     monkeypatch.setattr(
         'multi_map_navigation.process_manager.os.getpgid',
@@ -150,6 +158,12 @@ def test_spawn_immediately_records_pgid_and_map(monkeypatch):
     assert manager.process_maps['navigation2'] == 'map_7'
     assert manager.process_started_at['navigation2'] > 0
     assert manager.process_states['navigation2'] == 'STARTING'
+    launch_env = popen_calls[0][1]['env']
+    assert launch_env['RMW_IMPLEMENTATION'] == 'rmw_fastrtps_cpp'
+    assert launch_env['FASTRTPS_DEFAULT_PROFILES_FILE'] == (
+        '/etc/fastdds/car-jetson.xml')
+    assert launch_env['FASTDDS_DEFAULT_PROFILES_FILE'] == (
+        '/etc/fastdds/car-jetson.xml')
 
 
 def test_group_wait_does_not_treat_parent_exit_as_group_exit(monkeypatch):
@@ -171,7 +185,7 @@ def test_group_wait_does_not_treat_parent_exit_as_group_exit(monkeypatch):
 def test_shutdown_kills_group_and_retains_record_if_member_survives(
         monkeypatch):
     manager = make_manager()
-    parent = FakeProcess(501, returncode=0)
+    parent = FakeProcess(501)
     manager.processes = {'navigation2': parent}
     manager.process_pgids = {'navigation2': 901}
     manager.process_maps = {'navigation2': 'map_a'}
@@ -179,19 +193,120 @@ def test_shutdown_kills_group_and_retains_record_if_member_survives(
     manager._live_process_group_members = lambda _pgid: {502}
     manager._wait_for_process_group_exit = (
         lambda _pgid, _process, _deadline=None: False)
-    signals = []
+    parent_signals = []
+    group_signals = []
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.kill',
+        lambda pid, sig: parent_signals.append((pid, sig)),
+    )
     monkeypatch.setattr(
         'multi_map_navigation.process_manager.os.killpg',
-        lambda pgid, sig: signals.append((pgid, sig)),
+        lambda pgid, sig: group_signals.append((pgid, sig)),
     )
 
     assert not manager.shutdown_process('navigation2')
-    assert [sig for _, sig in signals] == [15, 9]
+    assert parent_signals == [(501, signal.SIGINT)]
+    assert group_signals == [
+        (901, signal.SIGTERM),
+        (901, signal.SIGKILL),
+    ]
     assert manager.processes['navigation2'] is parent
     assert manager.process_pgids['navigation2'] == 901
     assert manager.process_maps['navigation2'] == 'map_a'
     assert manager.process_states['navigation2'] == 'FAILED'
     assert '仍有非僵尸进程 [502]' in manager.fault_reasons['navigation2']
+
+
+def test_shutdown_stops_after_launch_parent_handles_sigint(monkeypatch):
+    manager = make_manager()
+    manager.shutdown_timeout = 10.0
+    manager.launch_sigint_grace_sec = 7.0
+    parent = FakeProcess(551)
+    manager.processes = {'liosam': parent}
+    manager.process_pgids = {'liosam': 951}
+    manager.process_maps = {'liosam': ''}
+    manager.process_started_at = {'liosam': 1.0}
+    manager._live_process_group_members = lambda _pgid: {551, 552}
+    manager._wait_for_process_group_exit = (
+        lambda _pgid, _process, _deadline=None: True)
+    parent_signals = []
+    group_signals = []
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.kill',
+        lambda pid, sig: parent_signals.append((pid, sig)),
+    )
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.killpg',
+        lambda pgid, sig: group_signals.append((pgid, sig)),
+    )
+
+    assert manager.shutdown_process('liosam')
+    assert parent_signals == [(551, signal.SIGINT)]
+    assert group_signals == []
+    assert 'liosam' not in manager.processes
+
+
+def test_shutdown_escalates_to_sigterm_but_not_sigkill_when_group_exits(
+        monkeypatch):
+    manager = make_manager()
+    manager.shutdown_timeout = 10.0
+    manager.launch_sigint_grace_sec = 7.0
+    parent = FakeProcess(561)
+    manager.processes = {'navigation2': parent}
+    manager.process_pgids = {'navigation2': 961}
+    manager.process_maps = {'navigation2': 'map_a'}
+    manager.process_started_at = {'navigation2': 1.0}
+    manager._live_process_group_members = lambda _pgid: {561, 562}
+    waits = iter((False, True))
+    manager._wait_for_process_group_exit = (
+        lambda _pgid, _process, _deadline=None: next(waits))
+    parent_signals = []
+    group_signals = []
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.kill',
+        lambda pid, sig: parent_signals.append((pid, sig)),
+    )
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.killpg',
+        lambda pgid, sig: group_signals.append((pgid, sig)),
+    )
+
+    assert manager.shutdown_process('navigation2')
+    assert parent_signals == [(561, signal.SIGINT)]
+    assert group_signals == [(961, signal.SIGTERM)]
+    assert 'navigation2' not in manager.processes
+
+
+def test_shutdown_skips_sigint_grace_when_launch_parent_already_exited(
+        monkeypatch):
+    manager = make_manager()
+    manager.shutdown_timeout = 10.0
+    manager.launch_sigint_grace_sec = 7.0
+    parent = FakeProcess(571, returncode=0)
+    manager.processes = {'re_localization': parent}
+    manager.process_pgids = {'re_localization': 971}
+    manager.process_maps = {'re_localization': 'map_a'}
+    manager.process_started_at = {'re_localization': 1.0}
+    manager._live_process_group_members = lambda _pgid: {572}
+    manager._wait_for_process_group_exit = (
+        lambda _pgid, _process, _deadline=None: False)
+    parent_signals = []
+    group_signals = []
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.kill',
+        lambda pid, sig: parent_signals.append((pid, sig)),
+    )
+    monkeypatch.setattr(
+        'multi_map_navigation.process_manager.os.killpg',
+        lambda pgid, sig: group_signals.append((pgid, sig)),
+    )
+
+    assert not manager.shutdown_process('re_localization')
+    assert parent_signals == []
+    assert group_signals == [
+        (971, signal.SIGTERM),
+        (971, signal.SIGKILL),
+    ]
 
 
 def test_launch_health_failure_rolls_back_only_its_own_group(monkeypatch):

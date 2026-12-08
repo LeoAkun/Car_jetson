@@ -25,6 +25,54 @@ def test_zero_reported_speed_falls_back_to_signed_wheel_feedback():
     assert estimate.pose.x == pytest.approx(-.004)
 
 
+@pytest.mark.parametrize('spike', [
+    (-.368, -.043), (-.368, -.368), (-.65, -.04), (-.65, -.65)])
+def test_isolated_single_or_dual_wheel_spike_is_skipped_then_recovers(spike):
+    core = FeedbackIntegrator()
+    core.update(1., 1., 1., 0., 3, 0., (-.04, -.04))
+
+    assert core.update(1.01, 1.01, 1.01, 0., 3, 0., spike) is None
+    assert core.reason == 'suspect_wheel_speed_jump'
+    assert not core.failed
+    assert core.estimate.stamp == pytest.approx(1.)
+    assert core.estimate.pose.x == pytest.approx(0.)
+
+    # The recovered sample is integrated from the last trusted speed across
+    # the short gap; the spike itself never becomes the odometry baseline.
+    estimate = core.update(1.02, 1.02, 1.02, 0., 3, 0., (-.043, -.04))
+    assert estimate.speed == pytest.approx(-.0415)
+    assert estimate.pose.x == pytest.approx(-.000815)
+    assert core.reason == 'valid'
+    assert not core.failed
+
+
+def test_repeated_timestamp_does_not_count_as_another_wheel_outlier():
+    core = FeedbackIntegrator()
+    core.update(1., 1., 1., 0., 3, 0., (-.04, -.04))
+    core.update(1.01, 1.01, 1.01, 0., 3, 0., (-.368, -.368))
+
+    assert core.update(1.02, 1.02, 1.01, 0., 3, 0., (-.368, -.368)) is None
+    assert core.reason == 'suspect_wheel_speed_jump'
+    assert core.wheel_guard.consecutive_outliers == 1
+
+
+@pytest.mark.parametrize('outlier', [(-.35, -.35), (-.65, -.65)])
+def test_consecutive_wheel_speed_jumps_latch_existing_stop_path(outlier):
+    core = FeedbackIntegrator()
+    core.update(1., 1., 1., 0., 3, 0., (-.04, -.04))
+
+    for stamp in (1.01, 1.02):
+        assert core.update(stamp, stamp, stamp, 0., 3, 0., outlier) is None
+        assert core.reason == 'suspect_wheel_speed_jump'
+        assert not core.failed
+
+    assert core.update(1.03, 1.03, 1.03, 0., 3, 0., outlier) is None
+    assert core.reason == 'persistent_wheel_speed_jump'
+    assert core.failed
+    assert core.estimate.stamp == pytest.approx(1.)
+    assert core.estimate.pose.x == pytest.approx(0.)
+
+
 def test_neutral_gear_does_not_hide_coasting_with_wheel_feedback():
     core = FeedbackIntegrator()
     core.update(1., 1., 1., 0., 3, 0., (-.04, -.04))
@@ -99,8 +147,7 @@ def test_run05_opposite_wheel_signs_preserve_measured_forward_mean():
 
 
 @pytest.mark.parametrize('wheels,gear', [
-    ((math.nan, -.04), 3), ((-.04, math.inf), 3), ((-.6, -.6), 3),
-    ((.6, .6), 3), ((-.04, -.04), 1),
+    ((math.nan, -.04), 3), ((-.04, math.inf), 3), ((-.04, -.04), 1),
     ((-.04, -.04), 0), ((.04, .04), 0),
 ])
 def test_bad_wheel_feedback_latches_stop_instead_of_freezing_pose(wheels, gear):
@@ -134,7 +181,7 @@ def test_nonzero_neutral_main_speed_without_wheels_still_latches_stop():
 
 
 @pytest.mark.parametrize('wheels', [
-    (math.nan, -.04), (-.04, math.inf), (-.6, -.6),
+    (math.nan, -.04), (-.04, math.inf),
 ])
 def test_invalid_wheels_during_nonzero_neutral_coasting_latch_stop(wheels):
     core = FeedbackIntegrator()
@@ -146,31 +193,44 @@ def test_invalid_wheels_during_nonzero_neutral_coasting_latch_stop(wheels):
     assert core.estimate.pose.x == 0.
 
 
-@pytest.mark.parametrize('gear,main_speed,wheels', [
-    (3, 0., (-.08, .04)),
-    (2, .2, (-.2, .2)),
+def test_steady_out_of_range_wheel_speed_keeps_existing_hard_stop():
+    core = FeedbackIntegrator()
+    core.update(1., 1., 1., 0., 3, 0., (-.49, -.49))
+    assert core.update(1.02, 1.02, 1.02, 0., 3, 0., (-.51, -.51)) is None
+    assert core.reason == 'invalid_wheel_feedback'
+    assert core.failed
+
+
+@pytest.mark.parametrize('gear,main_speed,wheels,next_wheels', [
+    (3, 0., (-.08, .04), (-.02, .04)),
+    (2, .2, (-.2, .2), (-.1, .1)),
     # Exact feedback that triggered run11's removed difference check.
-    (3, .30000001192092896, (.01270250603556633, .31756266951560974)),
+    (3, .30000001192092896, (.01270250603556633, .31756266951560974),
+     (.06, .22)),
 ])
 def test_different_wheel_speeds_integrate_signed_mean_without_latching(
-        gear, main_speed, wheels):
+        gear, main_speed, wheels, next_wheels):
     core = FeedbackIntegrator()
-    core.update(1., 1., 1., 0., 2, 0., (0., 0.))
-    estimate = core.update(1.02, 1.02, 1.02, main_speed, gear, 0., wheels)
+    # A steady asymmetric pair is valid even when its left/right delta is
+    # large; the jump guard checks temporal changes per wheel, not imbalance.
+    core.update(1., 1., 1., 0., 2, 0., wheels)
+    estimate = core.update(1.01, 1.01, 1.01, main_speed, gear, 0., wheels)
     mean = sum(wheels) / 2
     assert estimate.speed == pytest.approx(mean)
     assert estimate.pose.x == pytest.approx(mean * .01)
-    assert estimate.stamp == 1.02
+    assert estimate.stamp == 1.01
     assert not core.failed
     assert core.reason == ('forward_roll_in_reverse' if gear == 3 and mean > .01
                            else 'valid')
 
     # A following normal measurement must still advance the odometry.
-    recovered = core.update(1.04, 1.04, 1.04, 0., 3, 0., (-.02, -.02))
-    assert recovered.speed == pytest.approx(-.02)
-    assert recovered.pose.x == pytest.approx(mean * .01 + (mean - .02) * .01)
+    recovered = core.update(1.03, 1.03, 1.03, 0., 3, 0., next_wheels)
+    next_mean = sum(next_wheels) / 2
+    assert recovered.speed == pytest.approx(next_mean)
+    assert recovered.pose.x == pytest.approx(mean * .01 + (mean + next_mean) * .01)
     assert not core.failed
-    assert core.reason == 'valid'
+    assert core.reason == ('forward_roll_in_reverse'
+                           if gear == 3 and next_mean > .01 else 'valid')
 
 
 def test_stale_wheels_during_nonzero_neutral_coasting_cannot_refresh_odometry():

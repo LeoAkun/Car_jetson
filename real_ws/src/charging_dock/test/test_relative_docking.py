@@ -24,10 +24,35 @@ from charging_dock.dock_collision import collision, dock_plane_collision
 from charging_dock.relative_control import ControlInput, DockConfig, RelativeDockingCore
 from charging_dock.relative_geometry import Pose2, integrate, longitudinal_speed
 from charging_dock.relative_lidar import FaceConfig, FaceObservation, RelativeFaceTracker
+from charging_dock.wheel_speed_guard import WheelSpeedJumpGuard
 from relative_scan_fixture import docking_parameters, scan_faces
 
 
 SENSOR = Pose2(-0.43, -0.28, math.radians(225))
+
+
+def test_wheel_speed_jump_guard_recovers_after_one_bad_sample():
+    guard = WheelSpeedJumpGuard()
+    assert guard.update(1., (-.04, -.04)) == guard.ACCEPTED
+    assert guard.update(1.01, (-.368, -.043)) == guard.SUSPECT
+    assert guard.update(1.02, (-.043, -.04)) == guard.ACCEPTED
+    assert guard.consecutive_outliers == 0
+
+
+def test_wheel_speed_jump_guard_escalates_only_after_three_distinct_bad_samples():
+    guard = WheelSpeedJumpGuard()
+    guard.update(1., (-.04, -.04))
+    assert guard.update(1.01, (-.35, -.35)) == guard.SUSPECT
+    assert guard.update(1.01, (-.35, -.35)) == guard.DUPLICATE
+    assert guard.update(1.02, (-.35, -.35)) == guard.SUSPECT
+    assert guard.update(1.03, (-.35, -.35)) == guard.PERSISTENT
+
+
+def test_wheel_speed_guard_resets_after_feedback_gap_and_rejects_time_reversal():
+    guard = WheelSpeedJumpGuard()
+    assert guard.update(1., (-.04, -.04)) == guard.ACCEPTED
+    assert guard.update(.99, (-.04, -.04)) == guard.OUT_OF_ORDER
+    assert guard.update(1.2, (-.35, -.35)) == guard.ACCEPTED
 
 
 @pytest.mark.parametrize('previous,current,expected', [
@@ -214,7 +239,8 @@ def test_photo_back_plate_geometry_converges_using_shipped_configuration(y, yaw)
 
 def test_photo_geometry_stops_without_lock_when_alignment_window_is_missed():
     cfg, face = configured_geometry()
-    simulate(-.1, 5, with_lidar=True, config=replace(cfg, calibrated=True),
+    # This larger initial offset still misses the relaxed 3cm / 1.5deg gate.
+    simulate(-.15, 5, with_lidar=True, config=replace(cfg, calibrated=True),
              face_config=face, scan_geometry=((Pose2(-2.557), .25),),
              expected_failure_reasons=('insufficient_alignment_space',
                                        'lock_alignment_not_achieved'))
@@ -425,6 +451,78 @@ def test_active_fault_immediately_commands_zero_then_confirms_stop(change, reaso
     assert out.reason == reason
     core.update(state_input(1.68))
     assert core.update(state_input(2.2)).state == 'FAILED'
+
+
+def test_collision_hold_requires_distinct_clear_scans_and_replans_from_zero_speed():
+    core = running_core(DockConfig(calibrated=True, run_limit=2.8,
+                                   obstacle_clear_duration=.5,
+                                   obstacle_clear_min_frames=3))
+    core.update(state_input(1.64))
+    assert core.enter_obstacle_hold(1.64)
+    assert core.state == 'OBSTACLE_HOLD'
+    assert core._output().velocity == core._output().omega == 0.
+
+    first = state_input(1.68)
+    core.update(first)
+    core.update_obstacle_clearance(first, False, 1.68)
+    # Re-reading one clear scan for longer than the duration cannot resume.
+    repeated = state_input(2.20)
+    core.update(repeated)
+    out = core.update_obstacle_clearance(repeated, False, 1.68)
+    assert out.state == 'OBSTACLE_HOLD'
+    assert core.obstacle_clear_frames == 1
+
+    # One new blocked scan resets all preceding clear evidence.
+    blocked = state_input(2.24)
+    core.update(blocked)
+    out = core.update_obstacle_clearance(blocked, True, 2.24)
+    assert out.state == 'OBSTACLE_HOLD'
+    assert out.reason == 'swept_footprint_obstacle'
+    assert core.obstacle_clear_frames == 0
+
+    for n in range(7):
+        stamp = 2.28 + .10 * n
+        clear = state_input(stamp)
+        core.update(clear)
+        out = core.update_obstacle_clearance(clear, False, stamp)
+        if out.state != 'OBSTACLE_HOLD':
+            break
+    assert out.state == 'APPROACH'
+    assert out.reason == 'obstacle_cleared_resume'
+    assert out.velocity == out.omega == 0.
+
+    # The next plan is recomputed from the current target/odometry and ramps
+    # from zero rather than restoring the pre-obstacle command.
+    moving = core.update(state_input(stamp + .04))
+    assert moving.state == 'APPROACH'
+    assert -.0041 <= moving.velocity < 0.
+
+
+def test_collision_hold_does_not_clear_while_target_is_unhealthy():
+    core = running_core()
+    core.update(state_input(1.64))
+    core.enter_obstacle_hold(1.64)
+    for n in range(8):
+        stamp = 1.68 + .10 * n
+        unhealthy = replace(state_input(stamp), observation=None)
+        out = core.update(unhealthy)
+        assert out.state == 'OBSTACLE_HOLD'
+        out = core.update_obstacle_clearance(unhealthy, False, stamp)
+        assert out.state == 'OBSTACLE_HOLD'
+        assert out.reason == 'waiting_for_dock_observation_invalid'
+    assert core.obstacle_clear_frames == 0
+
+
+@pytest.mark.parametrize('field,value', [
+    ('obstacle_clear_duration', 0.),
+    ('obstacle_clear_duration', math.nan),
+    ('obstacle_clear_min_frames', 1),
+    ('obstacle_clear_min_frames', 2.5),
+    ('obstacle_clear_min_frames', True),
+])
+def test_obstacle_clearance_configuration_rejects_unsafe_values(field, value):
+    with pytest.raises(ValueError):
+        DockConfig(**{field: value})
 
 
 def test_short_observation_loss_holds_zero_until_stable_target_reacquired():

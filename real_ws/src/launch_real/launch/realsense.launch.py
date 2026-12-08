@@ -2,7 +2,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
@@ -10,17 +14,10 @@ from launch.substitutions import LaunchConfiguration
 def generate_launch_description():
     serial_no = LaunchConfiguration('serial_no')
     depth_profile = LaunchConfiguration('depth_module.depth_profile')
-    use_sim_time = LaunchConfiguration('use_sim_time')
-
-    realsense_launch = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(
-                get_package_share_directory('realsense2_camera'),
-                'launch',
-                'rs_launch.py',
-            )
-        ),
-        launch_arguments={
+    realsense_launch = GroupAction(
+        scoped=True,
+        forwarding=False,
+        launch_configurations={
             'camera_namespace': 'camera',
             'camera_name': 'front_depth_camera',
             'serial_no': serial_no,
@@ -37,8 +34,16 @@ def generate_launch_description():
             'align_depth.enable': 'false',
             'publish_tf': 'true',
             'initial_reset': 'false',
-            'use_sim_time': use_sim_time,
-        }.items(),
+        },
+        actions=[IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory('realsense2_camera'),
+                    'launch',
+                    'rs_launch.py',
+                )
+            ),
+        )],
     )
 
     return LaunchDescription([
@@ -55,7 +60,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'use_sim_time',
             default_value='false',
-            description='Use simulation clock',
+            description=(
+                'Compatibility argument for the hardware-only wrapper; '
+                'the Humble RealSense launch does not expose use_sim_time'),
         ),
         realsense_launch,
     ])

@@ -1,0 +1,464 @@
+{
+  "counts": {
+    "/vehicle_status": 19706,
+    "/imu": 19701,
+    "/laser/scan_back": 5872,
+    "/docking_feedback_odometry/state": 9339,
+    "/charging_dock/local_odom": 9318,
+    "/tf": 9318,
+    "/cmd_vel_remote": 9339,
+    "/standalone_docking/state": 3730,
+    "/cmd_vel_dock": 4669,
+    "/ecu": 9340,
+    "/charging_dock/observation": 4625,
+    "/charging_dock/state": 3884,
+    "/charging_dock/dock/_action/feedback": 3884
+  },
+  "transitions": [
+    {
+      "t": 10.31060083599732,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 10.386000194994267,
+      "topic": "/standalone_docking/state",
+      "state": "IDLE reason=waiting_for_start"
+    },
+    {
+      "t": 20.010982182997395,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 20.030418533999182,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 22.00960870799463,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 22.02952068200102,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 38.086082761998114,
+      "topic": "/standalone_docking/state",
+      "state": "WAIT_SENSORS reason="
+    },
+    {
+      "t": 38.607205142994644,
+      "topic": "/standalone_docking/state",
+      "state": "SENDING reason="
+    },
+    {
+      "t": 38.636110984996776,
+      "topic": "/standalone_docking/state",
+      "state": "DOCKING reason="
+    },
+    {
+      "t": 39.74280753999483,
+      "topic": "/charging_dock/state",
+      "state": "PRECHECK reason=dock_observation_invalid"
+    },
+    {
+      "t": 40.41342505099601,
+      "topic": "/charging_dock/state",
+      "state": "APPROACH reason="
+    },
+    {
+      "t": 43.02971862699633,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 43.0496212759972,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 45.02961821400095,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 45.0497180559978,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 66.04956247699738,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 66.06956801599881,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 67.04944772399904,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 67.06957830699685,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 71.61555366799439,
+      "topic": "/charging_dock/state",
+      "state": "FINAL_APPROACH reason="
+    },
+    {
+      "t": 86.06952642100077,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 86.08976452699426,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 88.07007285500003,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 88.0895481569969,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 89.05658268499974,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=dock_observation_invalid"
+    },
+    {
+      "t": 89.25423685900023,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_measured_stop"
+    },
+    {
+      "t": 89.70330503899459,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=dock_observation_invalid"
+    },
+    {
+      "t": 89.87254214099812,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 90.38106976499694,
+      "topic": "/charging_dock/state",
+      "state": "FINAL_APPROACH reason="
+    },
+    {
+      "t": 98.08965340999566,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 98.1098096239948,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 99.65059883699723,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=dock_observation_invalid"
+    },
+    {
+      "t": 99.86024028999964,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 99.90405901799386,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_measured_stop"
+    },
+    {
+      "t": 100.26099602899922,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 100.78100888100016,
+      "topic": "/charging_dock/state",
+      "state": "FINAL_APPROACH reason="
+    },
+    {
+      "t": 102.0111133659957,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=dock_observation_invalid"
+    },
+    {
+      "t": 102.1819430569958,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 102.26345194799796,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_measured_stop"
+    },
+    {
+      "t": 102.62123229099961,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 103.13807674499549,
+      "topic": "/charging_dock/state",
+      "state": "FINAL_APPROACH reason="
+    },
+    {
+      "t": 107.08970411499467,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 107.11002086499502,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 108.08955067399802,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 108.10946660799527,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 113.21822911100026,
+      "topic": "/charging_dock/state",
+      "state": "APPROACH reason="
+    },
+    {
+      "t": 113.25898562499788,
+      "topic": "/charging_dock/state",
+      "state": "FINAL_APPROACH reason="
+    },
+    {
+      "t": 113.41310578499542,
+      "topic": "/charging_dock/state",
+      "state": "APPROACH reason="
+    },
+    {
+      "t": 117.93424582999432,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=dock_observation_invalid"
+    },
+    {
+      "t": 118.1010648839947,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_measured_stop"
+    },
+    {
+      "t": 118.60980540799937,
+      "topic": "/charging_dock/state",
+      "state": "OBSERVATION_HOLD reason=waiting_for_stable_reacquisition"
+    },
+    {
+      "t": 119.13117332499678,
+      "topic": "/charging_dock/state",
+      "state": "APPROACH reason="
+    },
+    {
+      "t": 119.89491691599687,
+      "topic": "/charging_dock/state",
+      "state": "LOCK_VERIFY reason=waiting_for_measured_stop_before_lock"
+    },
+    {
+      "t": 120.60937750099401,
+      "topic": "/charging_dock/state",
+      "state": "LOCK_VERIFY reason=collecting_stopped_dock_pose"
+    },
+    {
+      "t": 121.22127100599755,
+      "topic": "/charging_dock/state",
+      "state": "LOCKED_FINAL_APPROACH reason=locked_target_confirmed"
+    },
+    {
+      "t": 125.10956982700009,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 125.12964836899482,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 127.10961263799982,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 127.12961421100044,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 128.10970639299921,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 128.12955786800012,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 129.1096363119941,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 129.1297544150002,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 147.6128643579941,
+      "topic": "/charging_dock/state",
+      "state": "OBSTACLE_HOLD reason=swept_footprint_obstacle"
+    },
+    {
+      "t": 147.66838022699812,
+      "topic": "/charging_dock/state",
+      "state": "OBSTACLE_HOLD reason=waiting_for_measured_stop"
+    },
+    {
+      "t": 148.29308878199663,
+      "topic": "/charging_dock/state",
+      "state": "OBSTACLE_HOLD reason=confirming_obstacle_clearance"
+    },
+    {
+      "t": 148.8138530139986,
+      "topic": "/charging_dock/state",
+      "state": "LOCKED_FINAL_APPROACH reason=obstacle_cleared_resume"
+    },
+    {
+      "t": 158.1496045229942,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 158.1696354320011,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 160.14957013299863,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 160.16964004799956,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 161.14958898599434,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 161.1696863909965,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 162.14969419899717,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 162.1695707309991,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 181.16952132599545,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 181.1897866079962,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 183.169637039995,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "suspect_wheel_speed_jump"
+    },
+    {
+      "t": 183.18968436199793,
+      "topic": "/docking_feedback_odometry/state",
+      "state": "valid"
+    },
+    {
+      "t": 194.05566305200045,
+      "topic": "/charging_dock/state",
+      "state": "STOPPING reason=geometric_alignment"
+    },
+    {
+      "t": 195.05088260799675,
+      "topic": "/charging_dock/state",
+      "state": "SUCCEEDED reason=geometric_alignment"
+    },
+    {
+      "t": 195.08635173799848,
+      "topic": "/standalone_docking/state",
+      "state": "DOCKED reason=geometric_alignment"
+    }
+  ],
+  "final_vehicle": {
+    "header": {
+      "stamp": {
+        "sec": 1796645942,
+        "nanosec": 189876046
+      },
+      "frame_id": ""
+    },
+    "cur_speed": 0.0,
+    "cur_steer": 0.3150000274181366,
+    "left_wheel_speed": -0.0,
+    "right_wheel_speed": 0.0,
+    "wheel_direction": 1,
+    "shift_level": 2,
+    "drive_mode": 1,
+    "is_autodrive": true,
+    "p_status": true
+  },
+  "final_ecu": {
+    "header": {
+      "stamp": {
+        "sec": 1796645942,
+        "nanosec": 183950479
+      },
+      "frame_id": "base_link"
+    },
+    "motor": 0.0,
+    "steer": 0.0,
+    "brake": true,
+    "set_torque": false,
+    "rear_wheel_flag": true,
+    "shift": 2
+  },
+  "final_state": "DOCKED reason=geometric_alignment",
+  "start_service_called": false
+}

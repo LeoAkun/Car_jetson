@@ -1,0 +1,1091 @@
+{
+  "topics": {
+    "/laser/scan_front": {
+      "count": 62767,
+      "first": "2026-12-04T15:56:49.074",
+      "last": "2026-12-04T16:32:09.805",
+      "avg_hz": 29.596395093995095,
+      "max_receive_gap_sec": 6.433690811,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 6.433690811,
+          "from": "2026-12-04T15:58:11.972",
+          "to": "2026-12-04T15:58:18.406",
+          "header_gap_sec": 6.265021037
+        },
+        {
+          "gap_sec": 0.349601701,
+          "from": "2026-12-04T15:57:28.517",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.033823453
+        },
+        {
+          "gap_sec": 0.199311527,
+          "from": "2026-12-04T15:57:28.867",
+          "to": "2026-12-04T15:57:29.066",
+          "header_gap_sec": 0.033659005
+        },
+        {
+          "gap_sec": 0.055946125,
+          "from": "2026-12-04T15:59:26.591",
+          "to": "2026-12-04T15:59:26.647",
+          "header_gap_sec": 0.03159276
+        },
+        {
+          "gap_sec": 0.048190984,
+          "from": "2026-12-04T15:59:27.396",
+          "to": "2026-12-04T15:59:27.445",
+          "header_gap_sec": 0.036789328
+        },
+        {
+          "gap_sec": 0.041207199,
+          "from": "2026-12-04T15:59:28.676",
+          "to": "2026-12-04T15:59:28.717",
+          "header_gap_sec": 0.03370035
+        },
+        {
+          "gap_sec": 0.038972812,
+          "from": "2026-12-04T15:59:26.387",
+          "to": "2026-12-04T15:59:26.426",
+          "header_gap_sec": 0.033863127
+        },
+        {
+          "gap_sec": 0.038223179,
+          "from": "2026-12-04T15:59:26.891",
+          "to": "2026-12-04T15:59:26.930",
+          "header_gap_sec": 0.033825243
+        },
+        {
+          "gap_sec": 0.038205766,
+          "from": "2026-12-04T16:24:58.542",
+          "to": "2026-12-04T16:24:58.581",
+          "header_gap_sec": 0.036749759
+        },
+        {
+          "gap_sec": 0.038133121,
+          "from": "2026-12-04T16:22:49.139",
+          "to": "2026-12-04T16:22:49.178",
+          "header_gap_sec": 0.033572713
+        },
+        {
+          "gap_sec": 0.037525213,
+          "from": "2026-12-04T16:31:49.187",
+          "to": "2026-12-04T16:31:49.225",
+          "header_gap_sec": 0.033816506
+        },
+        {
+          "gap_sec": 0.037517599,
+          "from": "2026-12-04T15:59:23.388",
+          "to": "2026-12-04T15:59:23.425",
+          "header_gap_sec": 0.033490285
+        }
+      ]
+    },
+    "/vehicle_status": {
+      "count": 211821,
+      "first": "2026-12-04T15:56:50.039",
+      "last": "2026-12-04T16:32:09.822",
+      "avg_hz": 99.92534543745515,
+      "max_receive_gap_sec": 1.401271171,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 1.401271171,
+          "from": "2026-12-04T15:58:11.993",
+          "to": "2026-12-04T15:58:13.395",
+          "header_gap_sec": 1.18159647
+        },
+        {
+          "gap_sec": 0.340707055,
+          "from": "2026-12-04T16:02:19.561",
+          "to": "2026-12-04T16:02:19.902",
+          "header_gap_sec": 0.009948502
+        },
+        {
+          "gap_sec": 0.335331577,
+          "from": "2026-12-04T15:57:28.531",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.009859393
+        },
+        {
+          "gap_sec": 0.089886261,
+          "from": "2026-12-04T15:57:28.867",
+          "to": "2026-12-04T15:57:28.957",
+          "header_gap_sec": 0.029750801
+        },
+        {
+          "gap_sec": 0.066953846,
+          "from": "2026-12-04T15:59:26.779",
+          "to": "2026-12-04T15:59:26.846",
+          "header_gap_sec": 0.067592301
+        },
+        {
+          "gap_sec": 0.027584504,
+          "from": "2026-12-04T15:59:26.338",
+          "to": "2026-12-04T15:59:26.365",
+          "header_gap_sec": 0.0099852
+        },
+        {
+          "gap_sec": 0.027187171,
+          "from": "2026-12-04T15:59:27.420",
+          "to": "2026-12-04T15:59:27.447",
+          "header_gap_sec": 0.00847703
+        },
+        {
+          "gap_sec": 0.02190041,
+          "from": "2026-12-04T15:59:26.570",
+          "to": "2026-12-04T15:59:26.592",
+          "header_gap_sec": 0.010125683
+        },
+        {
+          "gap_sec": 0.021864272,
+          "from": "2026-12-04T15:59:26.592",
+          "to": "2026-12-04T15:59:26.614",
+          "header_gap_sec": 0.006275211
+        },
+        {
+          "gap_sec": 0.020724934,
+          "from": "2026-12-04T15:59:26.411",
+          "to": "2026-12-04T15:59:26.432",
+          "header_gap_sec": 0.011516057
+        },
+        {
+          "gap_sec": 0.02023636,
+          "from": "2026-12-04T15:59:26.681",
+          "to": "2026-12-04T15:59:26.701",
+          "header_gap_sec": 0.014944877
+        },
+        {
+          "gap_sec": 0.019843708,
+          "from": "2026-12-04T16:26:49.457",
+          "to": "2026-12-04T16:26:49.477",
+          "header_gap_sec": 0.010627739
+        }
+      ]
+    },
+    "/imu": {
+      "count": 211582,
+      "first": "2026-12-04T15:56:50.043",
+      "last": "2026-12-04T16:32:09.825",
+      "avg_hz": 99.81262414522986,
+      "max_receive_gap_sec": 3.888144049,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 3.888144049,
+          "from": "2026-12-04T15:58:11.992",
+          "to": "2026-12-04T15:58:15.880",
+          "header_gap_sec": 3.887834782
+        },
+        {
+          "gap_sec": 0.333736245,
+          "from": "2026-12-04T15:57:28.532",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.010009486
+        },
+        {
+          "gap_sec": 0.03256414,
+          "from": "2026-12-04T15:59:26.488",
+          "to": "2026-12-04T15:59:26.520",
+          "header_gap_sec": 0.007687127
+        },
+        {
+          "gap_sec": 0.030549904,
+          "from": "2026-12-04T15:59:26.452",
+          "to": "2026-12-04T15:59:26.483",
+          "header_gap_sec": 0.009988424
+        },
+        {
+          "gap_sec": 0.02883643,
+          "from": "2026-12-04T15:59:26.371",
+          "to": "2026-12-04T15:59:26.400",
+          "header_gap_sec": 0.009946791
+        },
+        {
+          "gap_sec": 0.027877466,
+          "from": "2026-12-04T15:59:26.852",
+          "to": "2026-12-04T15:59:26.880",
+          "header_gap_sec": 0.010064088
+        },
+        {
+          "gap_sec": 0.025521603,
+          "from": "2026-12-04T15:59:25.811",
+          "to": "2026-12-04T15:59:25.837",
+          "header_gap_sec": 0.015874933
+        },
+        {
+          "gap_sec": 0.023469256,
+          "from": "2026-12-04T15:59:26.942",
+          "to": "2026-12-04T15:59:26.965",
+          "header_gap_sec": 0.010154913
+        },
+        {
+          "gap_sec": 0.023252384,
+          "from": "2026-12-04T15:59:26.803",
+          "to": "2026-12-04T15:59:26.826",
+          "header_gap_sec": 0.008925504
+        },
+        {
+          "gap_sec": 0.018566868,
+          "from": "2026-12-04T15:59:26.242",
+          "to": "2026-12-04T15:59:26.260",
+          "header_gap_sec": 0.009968145
+        },
+        {
+          "gap_sec": 0.018192309,
+          "from": "2026-12-04T15:59:26.432",
+          "to": "2026-12-04T15:59:26.450",
+          "header_gap_sec": 0.017237498
+        },
+        {
+          "gap_sec": 0.017324679,
+          "from": "2026-12-04T15:59:26.685",
+          "to": "2026-12-04T15:59:26.702",
+          "header_gap_sec": 0.010444516
+        }
+      ]
+    },
+    "/laser/scan_merge_laser_filtered": {
+      "count": 62636,
+      "first": "2026-12-04T15:56:50.055",
+      "last": "2026-12-04T16:32:09.806",
+      "avg_hz": 29.548278449180692,
+      "max_receive_gap_sec": 9.701217541,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 9.701217541,
+          "from": "2026-12-04T15:58:11.973",
+          "to": "2026-12-04T15:58:21.674",
+          "header_gap_sec": 9.700869631
+        },
+        {
+          "gap_sec": 0.354628629,
+          "from": "2026-12-04T15:58:32.891",
+          "to": "2026-12-04T15:58:33.246",
+          "header_gap_sec": 0.033477596
+        },
+        {
+          "gap_sec": 0.348889826,
+          "from": "2026-12-04T15:57:28.517",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.033823453
+        },
+        {
+          "gap_sec": 0.121295352,
+          "from": "2026-12-04T16:25:18.358",
+          "to": "2026-12-04T16:25:18.479",
+          "header_gap_sec": 0.033496707
+        },
+        {
+          "gap_sec": 0.115386927,
+          "from": "2026-12-04T16:25:57.366",
+          "to": "2026-12-04T16:25:57.481",
+          "header_gap_sec": 0.033606628
+        },
+        {
+          "gap_sec": 0.060211492,
+          "from": "2026-12-04T15:59:26.468",
+          "to": "2026-12-04T15:59:26.528",
+          "header_gap_sec": 0.031696525
+        },
+        {
+          "gap_sec": 0.050128766,
+          "from": "2026-12-04T15:59:26.222",
+          "to": "2026-12-04T15:59:26.272",
+          "header_gap_sec": 0.03349585
+        },
+        {
+          "gap_sec": 0.049664997,
+          "from": "2026-12-04T15:59:26.567",
+          "to": "2026-12-04T15:59:26.617",
+          "header_gap_sec": 0.032116185
+        },
+        {
+          "gap_sec": 0.049273382,
+          "from": "2026-12-04T15:59:28.677",
+          "to": "2026-12-04T15:59:28.726",
+          "header_gap_sec": 0.03370035
+        },
+        {
+          "gap_sec": 0.048899015,
+          "from": "2026-12-04T15:59:26.795",
+          "to": "2026-12-04T15:59:26.844",
+          "header_gap_sec": 0.037234386
+        },
+        {
+          "gap_sec": 0.048281419,
+          "from": "2026-12-04T15:59:26.370",
+          "to": "2026-12-04T15:59:26.418",
+          "header_gap_sec": 0.033595056
+        },
+        {
+          "gap_sec": 0.046803273,
+          "from": "2026-12-04T15:59:26.323",
+          "to": "2026-12-04T15:59:26.370",
+          "header_gap_sec": 0.033656983
+        }
+      ]
+    },
+    "/laser/scan_merge_laser": {
+      "count": 62636,
+      "first": "2026-12-04T15:56:50.055",
+      "last": "2026-12-04T16:32:09.806",
+      "avg_hz": 29.54828112449213,
+      "max_receive_gap_sec": 9.701243511,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 9.701243511,
+          "from": "2026-12-04T15:58:11.973",
+          "to": "2026-12-04T15:58:21.674",
+          "header_gap_sec": 9.700869631
+        },
+        {
+          "gap_sec": 0.348789766,
+          "from": "2026-12-04T15:57:28.517",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.033823453
+        },
+        {
+          "gap_sec": 0.121234263,
+          "from": "2026-12-04T16:25:18.358",
+          "to": "2026-12-04T16:25:18.479",
+          "header_gap_sec": 0.033496707
+        },
+        {
+          "gap_sec": 0.115096965,
+          "from": "2026-12-04T16:25:57.366",
+          "to": "2026-12-04T16:25:57.481",
+          "header_gap_sec": 0.033606628
+        },
+        {
+          "gap_sec": 0.087255484,
+          "from": "2026-12-04T15:59:26.794",
+          "to": "2026-12-04T15:59:26.881",
+          "header_gap_sec": 0.037234386
+        },
+        {
+          "gap_sec": 0.057367061,
+          "from": "2026-12-04T15:59:26.600",
+          "to": "2026-12-04T15:59:26.658",
+          "header_gap_sec": 0.03159276
+        },
+        {
+          "gap_sec": 0.054838116,
+          "from": "2026-12-04T15:59:27.398",
+          "to": "2026-12-04T15:59:27.453",
+          "header_gap_sec": 0.036789328
+        },
+        {
+          "gap_sec": 0.050496634,
+          "from": "2026-12-04T15:59:26.221",
+          "to": "2026-12-04T15:59:26.271",
+          "header_gap_sec": 0.03349585
+        },
+        {
+          "gap_sec": 0.046105991,
+          "from": "2026-12-04T15:59:26.674",
+          "to": "2026-12-04T15:59:26.720",
+          "header_gap_sec": 0.036429323
+        },
+        {
+          "gap_sec": 0.044299627,
+          "from": "2026-12-04T15:59:23.051",
+          "to": "2026-12-04T15:59:23.096",
+          "header_gap_sec": 0.034708645
+        },
+        {
+          "gap_sec": 0.043072969,
+          "from": "2026-12-04T15:59:28.677",
+          "to": "2026-12-04T15:59:28.720",
+          "header_gap_sec": 0.03370035
+        },
+        {
+          "gap_sec": 0.042343005,
+          "from": "2026-12-04T16:26:49.449",
+          "to": "2026-12-04T16:26:49.491",
+          "header_gap_sec": 0.033803565
+        }
+      ]
+    },
+    "/laser/scan_back": {
+      "count": 62993,
+      "first": "2026-12-04T15:56:50.061",
+      "last": "2026-12-04T16:32:09.812",
+      "avg_hz": 29.716701273969363,
+      "max_receive_gap_sec": 6.274262741,
+      "gaps_over_1_sec": 1,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 6.274262741,
+          "from": "2026-12-04T15:58:11.993",
+          "to": "2026-12-04T15:58:18.267",
+          "header_gap_sec": 6.20678875
+        },
+        {
+          "gap_sec": 0.35565607,
+          "from": "2026-12-04T15:57:28.511",
+          "to": "2026-12-04T15:57:28.866",
+          "header_gap_sec": 0.033190676
+        },
+        {
+          "gap_sec": 0.349538289,
+          "from": "2026-12-04T15:58:32.896",
+          "to": "2026-12-04T15:58:33.245",
+          "header_gap_sec": 0.033569543
+        },
+        {
+          "gap_sec": 0.090012437,
+          "from": "2026-12-04T15:57:28.867",
+          "to": "2026-12-04T15:57:28.957",
+          "header_gap_sec": 0.033388761
+        },
+        {
+          "gap_sec": 0.069373024,
+          "from": "2026-12-04T15:59:26.544",
+          "to": "2026-12-04T15:59:26.614",
+          "header_gap_sec": 0.034359723
+        },
+        {
+          "gap_sec": 0.048613322,
+          "from": "2026-12-04T15:59:26.311",
+          "to": "2026-12-04T15:59:26.359",
+          "header_gap_sec": 0.033264094
+        },
+        {
+          "gap_sec": 0.043647894,
+          "from": "2026-12-04T15:59:27.383",
+          "to": "2026-12-04T15:59:27.426",
+          "header_gap_sec": 0.038681214
+        },
+        {
+          "gap_sec": 0.043218111,
+          "from": "2026-12-04T15:59:26.376",
+          "to": "2026-12-04T15:59:26.419",
+          "header_gap_sec": 0.043163864
+        },
+        {
+          "gap_sec": 0.041613021,
+          "from": "2026-12-04T15:59:23.692",
+          "to": "2026-12-04T15:59:23.733",
+          "header_gap_sec": 0.036804632
+        },
+        {
+          "gap_sec": 0.039838391,
+          "from": "2026-12-04T15:59:26.450",
+          "to": "2026-12-04T15:59:26.490",
+          "header_gap_sec": 0.030974226
+        },
+        {
+          "gap_sec": 0.03947662,
+          "from": "2026-12-04T15:59:26.712",
+          "to": "2026-12-04T15:59:26.751",
+          "header_gap_sec": 0.033528404
+        },
+        {
+          "gap_sec": 0.039018066,
+          "from": "2026-12-04T15:59:23.055",
+          "to": "2026-12-04T15:59:23.094",
+          "header_gap_sec": 0.036220698
+        }
+      ]
+    },
+    "/rslidar_Pointcloud2": {
+      "count": 3966,
+      "first": "2026-12-04T15:56:50.423",
+      "last": "2026-12-04T16:32:09.526",
+      "avg_hz": 1.8710751240023045,
+      "max_receive_gap_sec": 13.249302803,
+      "gaps_over_1_sec": 620,
+      "header_non_advancing_count": 0,
+      "largest_gaps": [
+        {
+          "gap_sec": 13.249302803,
+          "from": "2026-12-04T15:58:11.719",
+          "to": "2026-12-04T15:58:24.968",
+          "header_gap_sec": 12.800143957
+        },
+        {
+          "gap_sec": 9.994509192,
+          "from": "2026-12-04T16:11:48.929",
+          "to": "2026-12-04T16:11:58.924",
+          "header_gap_sec": 9.999392986
+        },
+        {
+          "gap_sec": 9.50141992,
+          "from": "2026-12-04T16:17:43.724",
+          "to": "2026-12-04T16:17:53.225",
+          "header_gap_sec": 9.499759913
+        },
+        {
+          "gap_sec": 9.498264297,
+          "from": "2026-12-04T16:18:02.624",
+          "to": "2026-12-04T16:18:12.122",
+          "header_gap_sec": 9.500408888
+        },
+        {
+          "gap_sec": 9.399366804,
+          "from": "2026-12-04T16:18:57.430",
+          "to": "2026-12-04T16:19:06.830",
+          "header_gap_sec": 9.400282145
+        },
+        {
+          "gap_sec": 8.809312077,
+          "from": "2026-12-04T16:07:01.720",
+          "to": "2026-12-04T16:07:10.529",
+          "header_gap_sec": 8.799574137
+        },
+        {
+          "gap_sec": 8.19998429,
+          "from": "2026-12-04T16:08:08.421",
+          "to": "2026-12-04T16:08:16.621",
+          "header_gap_sec": 8.199924946
+        },
+        {
+          "gap_sec": 7.596656775,
+          "from": "2026-12-04T16:20:24.023",
+          "to": "2026-12-04T16:20:31.620",
+          "header_gap_sec": 7.600322962
+        },
+        {
+          "gap_sec": 7.30317644,
+          "from": "2026-12-04T16:07:44.720",
+          "to": "2026-12-04T16:07:52.024",
+          "header_gap_sec": 7.300284863
+        },
+        {
+          "gap_sec": 7.202328273,
+          "from": "2026-12-04T16:05:51.519",
+          "to": "2026-12-04T16:05:58.721",
+          "header_gap_sec": 7.200191974
+        },
+        {
+          "gap_sec": 6.801696148,
+          "from": "2026-12-04T16:10:09.120",
+          "to": "2026-12-04T16:10:15.922",
+          "header_gap_sec": 6.799477815
+        },
+        {
+          "gap_sec": 6.708644767,
+          "from": "2026-12-04T16:07:11.920",
+          "to": "2026-12-04T16:07:18.628",
+          "header_gap_sec": 6.700032949
+        }
+      ]
+    }
+  },
+  "events": [
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T15:57:30.639",
+      "previous_header": "2026-12-04T15:57:30.639",
+      "receive_age_sec": 0.008946648,
+      "next_receive": "2026-12-04T15:57:30.673",
+      "gap_sec": 0.033149333
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:25:18.357",
+      "previous_header": "2026-12-04T16:25:18.356",
+      "receive_age_sec": 0.029555624,
+      "next_receive": "2026-12-04T16:25:18.390",
+      "gap_sec": 0.033686452
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:25:39.341",
+      "previous_header": "2026-12-04T16:25:39.341",
+      "receive_age_sec": 0.029208986,
+      "next_receive": "2026-12-04T16:25:39.375",
+      "gap_sec": 0.033960696
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:26:00.161",
+      "previous_header": "2026-12-04T16:26:00.160",
+      "receive_age_sec": 0.012665334,
+      "next_receive": "2026-12-04T16:26:00.194",
+      "gap_sec": 0.033532516
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:26:09.090",
+      "previous_header": "2026-12-04T16:26:09.090",
+      "receive_age_sec": 0.010091282,
+      "next_receive": "2026-12-04T16:26:09.124",
+      "gap_sec": 0.033973424
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:26:15.456",
+      "previous_header": "2026-12-04T16:26:15.455",
+      "receive_age_sec": 0.031556165,
+      "next_receive": "2026-12-04T16:26:15.489",
+      "gap_sec": 0.033191403
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:26:55.478",
+      "previous_header": "2026-12-04T16:26:55.477",
+      "receive_age_sec": 0.014112657,
+      "next_receive": "2026-12-04T16:26:55.511",
+      "gap_sec": 0.033834968
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/laser/scan_front",
+      "previous_receive": "2026-12-04T16:31:10.073",
+      "previous_header": "2026-12-04T16:31:10.073",
+      "receive_age_sec": 0.028599078,
+      "next_receive": "2026-12-04T16:31:10.107",
+      "gap_sec": 0.033345978
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T15:57:30.641",
+      "previous_header": "2026-12-04T15:57:30.640",
+      "receive_age_sec": 0.007511829,
+      "next_receive": "2026-12-04T15:57:30.651",
+      "gap_sec": 0.010049861
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:25:18.383",
+      "previous_header": "2026-12-04T16:25:18.383",
+      "receive_age_sec": 0.003392287,
+      "next_receive": "2026-12-04T16:25:18.393",
+      "gap_sec": 0.009735368
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:25:39.365",
+      "previous_header": "2026-12-04T16:25:39.365",
+      "receive_age_sec": 0.005739818,
+      "next_receive": "2026-12-04T16:25:39.375",
+      "gap_sec": 0.010193346
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:26:00.165",
+      "previous_header": "2026-12-04T16:26:00.165",
+      "receive_age_sec": 0.007802261,
+      "next_receive": "2026-12-04T16:26:00.175",
+      "gap_sec": 0.009461562
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:26:09.095",
+      "previous_header": "2026-12-04T16:26:09.095",
+      "receive_age_sec": 0.005366301,
+      "next_receive": "2026-12-04T16:26:09.105",
+      "gap_sec": 0.009987393
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:26:15.486",
+      "previous_header": "2026-12-04T16:26:15.485",
+      "receive_age_sec": 0.001581251,
+      "next_receive": "2026-12-04T16:26:15.496",
+      "gap_sec": 0.010227392
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:26:55.487",
+      "previous_header": "2026-12-04T16:26:55.487",
+      "receive_age_sec": 0.004156648,
+      "next_receive": "2026-12-04T16:26:55.497",
+      "gap_sec": 0.009974412
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/vehicle_status",
+      "previous_receive": "2026-12-04T16:31:10.100",
+      "previous_header": "2026-12-04T16:31:10.100",
+      "receive_age_sec": 0.002029447,
+      "next_receive": "2026-12-04T16:31:10.110",
+      "gap_sec": 0.009933367
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T15:57:30.643",
+      "previous_header": "2026-12-04T15:57:30.643",
+      "receive_age_sec": 0.005475438,
+      "next_receive": "2026-12-04T15:57:30.653",
+      "gap_sec": 0.009952563
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:25:18.380",
+      "previous_header": "2026-12-04T16:25:18.380",
+      "receive_age_sec": 0.005757575,
+      "next_receive": "2026-12-04T16:25:18.391",
+      "gap_sec": 0.010128356
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:25:39.370",
+      "previous_header": "2026-12-04T16:25:39.370",
+      "receive_age_sec": 0.0001486,
+      "next_receive": "2026-12-04T16:25:39.380",
+      "gap_sec": 0.009990641
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:26:00.170",
+      "previous_header": "2026-12-04T16:26:00.170",
+      "receive_age_sec": 0.003075622,
+      "next_receive": "2026-12-04T16:26:00.180",
+      "gap_sec": 0.009918778
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:26:09.100",
+      "previous_header": "2026-12-04T16:26:09.100",
+      "receive_age_sec": 0.000475254,
+      "next_receive": "2026-12-04T16:26:09.110",
+      "gap_sec": 0.010386937
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:26:15.480",
+      "previous_header": "2026-12-04T16:26:15.480",
+      "receive_age_sec": 0.007356777,
+      "next_receive": "2026-12-04T16:26:15.490",
+      "gap_sec": 0.010044807
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:26:55.489",
+      "previous_header": "2026-12-04T16:26:55.489",
+      "receive_age_sec": 0.00217534,
+      "next_receive": "2026-12-04T16:26:55.499",
+      "gap_sec": 0.009868365
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/imu",
+      "previous_receive": "2026-12-04T16:31:10.096",
+      "previous_header": "2026-12-04T16:31:10.096",
+      "receive_age_sec": 0.00587837,
+      "next_receive": "2026-12-04T16:31:10.106",
+      "gap_sec": 0.009715468
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T15:57:30.640",
+      "previous_header": "2026-12-04T15:57:30.639",
+      "receive_age_sec": 0.007964939,
+      "next_receive": "2026-12-04T15:57:30.673",
+      "gap_sec": 0.032413428
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:25:18.358",
+      "previous_header": "2026-12-04T16:25:18.356",
+      "receive_age_sec": 0.028637581,
+      "next_receive": "2026-12-04T16:25:18.479",
+      "gap_sec": 0.121295352
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:25:39.342",
+      "previous_header": "2026-12-04T16:25:39.341",
+      "receive_age_sec": 0.028794489,
+      "next_receive": "2026-12-04T16:25:39.376",
+      "gap_sec": 0.033888552
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:26:00.162",
+      "previous_header": "2026-12-04T16:26:00.160",
+      "receive_age_sec": 0.011471847,
+      "next_receive": "2026-12-04T16:26:00.194",
+      "gap_sec": 0.032652842
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:26:09.092",
+      "previous_header": "2026-12-04T16:26:09.090",
+      "receive_age_sec": 0.008570667,
+      "next_receive": "2026-12-04T16:26:09.125",
+      "gap_sec": 0.033502482
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:26:15.456",
+      "previous_header": "2026-12-04T16:26:15.455",
+      "receive_age_sec": 0.031013381,
+      "next_receive": "2026-12-04T16:26:15.489",
+      "gap_sec": 0.033233832
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:26:55.478",
+      "previous_header": "2026-12-04T16:26:55.477",
+      "receive_age_sec": 0.013590623,
+      "next_receive": "2026-12-04T16:26:55.512",
+      "gap_sec": 0.03429204
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/laser/scan_merge_laser_filtered",
+      "previous_receive": "2026-12-04T16:31:10.075",
+      "previous_header": "2026-12-04T16:31:10.073",
+      "receive_age_sec": 0.027265078,
+      "next_receive": "2026-12-04T16:31:10.107",
+      "gap_sec": 0.032423036
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T15:57:30.641",
+      "previous_header": "2026-12-04T15:57:30.639",
+      "receive_age_sec": 0.007819102,
+      "next_receive": "2026-12-04T15:57:30.673",
+      "gap_sec": 0.032288135
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:25:18.358",
+      "previous_header": "2026-12-04T16:25:18.356",
+      "receive_age_sec": 0.028683389,
+      "next_receive": "2026-12-04T16:25:18.479",
+      "gap_sec": 0.121234263
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:25:39.342",
+      "previous_header": "2026-12-04T16:25:39.341",
+      "receive_age_sec": 0.028768593,
+      "next_receive": "2026-12-04T16:25:39.376",
+      "gap_sec": 0.033826239
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:26:00.162",
+      "previous_header": "2026-12-04T16:26:00.160",
+      "receive_age_sec": 0.011376859,
+      "next_receive": "2026-12-04T16:26:00.194",
+      "gap_sec": 0.032534206
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:26:09.092",
+      "previous_header": "2026-12-04T16:26:09.090",
+      "receive_age_sec": 0.008467878,
+      "next_receive": "2026-12-04T16:26:09.125",
+      "gap_sec": 0.033529405
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:26:15.456",
+      "previous_header": "2026-12-04T16:26:15.455",
+      "receive_age_sec": 0.031204187,
+      "next_receive": "2026-12-04T16:26:15.489",
+      "gap_sec": 0.033447906
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:26:55.478",
+      "previous_header": "2026-12-04T16:26:55.477",
+      "receive_age_sec": 0.013552459,
+      "next_receive": "2026-12-04T16:26:55.512",
+      "gap_sec": 0.03432219
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/laser/scan_merge_laser",
+      "previous_receive": "2026-12-04T16:31:10.075",
+      "previous_header": "2026-12-04T16:31:10.073",
+      "receive_age_sec": 0.027195447,
+      "next_receive": "2026-12-04T16:31:10.107",
+      "gap_sec": 0.032370002
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T15:57:30.624",
+      "previous_header": "2026-12-04T15:57:30.624",
+      "receive_age_sec": 0.024318697,
+      "next_receive": "2026-12-04T15:57:30.658",
+      "gap_sec": 0.033510735
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:25:18.363",
+      "previous_header": "2026-12-04T16:25:18.363",
+      "receive_age_sec": 0.022817156,
+      "next_receive": "2026-12-04T16:25:18.397",
+      "gap_sec": 0.034037158
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:25:39.369",
+      "previous_header": "2026-12-04T16:25:39.368",
+      "receive_age_sec": 0.001819195,
+      "next_receive": "2026-12-04T16:25:39.402",
+      "gap_sec": 0.033370363
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:26:00.140",
+      "previous_header": "2026-12-04T16:26:00.139",
+      "receive_age_sec": 0.033473475,
+      "next_receive": "2026-12-04T16:26:00.174",
+      "gap_sec": 0.034169049
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:26:09.099",
+      "previous_header": "2026-12-04T16:26:09.099",
+      "receive_age_sec": 0.001316466,
+      "next_receive": "2026-12-04T16:26:09.133",
+      "gap_sec": 0.033806248
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:26:15.474",
+      "previous_header": "2026-12-04T16:26:15.474",
+      "receive_age_sec": 0.012807588,
+      "next_receive": "2026-12-04T16:26:15.508",
+      "gap_sec": 0.033455879
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:26:55.471",
+      "previous_header": "2026-12-04T16:26:55.471",
+      "receive_age_sec": 0.020542572,
+      "next_receive": "2026-12-04T16:26:55.505",
+      "gap_sec": 0.033502389
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/laser/scan_back",
+      "previous_receive": "2026-12-04T16:31:10.085",
+      "previous_header": "2026-12-04T16:31:10.084",
+      "receive_age_sec": 0.01738026,
+      "next_receive": "2026-12-04T16:31:10.118",
+      "gap_sec": 0.033100019
+    },
+    {
+      "event_time": "2026-12-04T15:57:30.648",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T15:57:26.918",
+      "previous_header": "2026-12-04T15:57:26.314",
+      "receive_age_sec": 3.730322359,
+      "next_receive": "2026-12-04T15:57:30.744",
+      "gap_sec": 3.826328828
+    },
+    {
+      "event_time": "2026-12-04T16:25:18.386",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:25:18.324",
+      "previous_header": "2026-12-04T16:25:18.219",
+      "receive_age_sec": 0.061825839,
+      "next_receive": "2026-12-04T16:25:18.480",
+      "gap_sec": 0.155460058
+    },
+    {
+      "event_time": "2026-12-04T16:25:39.370",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:25:38.232",
+      "previous_header": "2026-12-04T16:25:38.119",
+      "receive_age_sec": 1.138975459,
+      "next_receive": "2026-12-04T16:25:39.632",
+      "gap_sec": 1.400127467
+    },
+    {
+      "event_time": "2026-12-04T16:26:00.173",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:25:58.821",
+      "previous_header": "2026-12-04T16:25:58.718",
+      "receive_age_sec": 1.352076436,
+      "next_receive": "2026-12-04T16:26:00.621",
+      "gap_sec": 1.799513082
+    },
+    {
+      "event_time": "2026-12-04T16:26:09.100",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:26:07.121",
+      "previous_header": "2026-12-04T16:26:07.019",
+      "receive_age_sec": 1.979404375,
+      "next_receive": "2026-12-04T16:26:11.032",
+      "gap_sec": 3.911646872
+    },
+    {
+      "event_time": "2026-12-04T16:26:15.487",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:26:14.134",
+      "previous_header": "2026-12-04T16:26:14.019",
+      "receive_age_sec": 1.352989234,
+      "next_receive": "2026-12-04T16:26:17.032",
+      "gap_sec": 2.897894047
+    },
+    {
+      "event_time": "2026-12-04T16:26:55.492",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:26:51.922",
+      "previous_header": "2026-12-04T16:26:51.819",
+      "receive_age_sec": 3.569880442,
+      "next_receive": "2026-12-04T16:26:55.621",
+      "gap_sec": 3.699628853
+    },
+    {
+      "event_time": "2026-12-04T16:31:10.102",
+      "topic": "/rslidar_Pointcloud2",
+      "previous_receive": "2026-12-04T16:31:05.823",
+      "previous_header": "2026-12-04T16:31:05.720",
+      "receive_age_sec": 4.27888752,
+      "next_receive": "2026-12-04T16:31:10.222",
+      "gap_sec": 4.398920417
+    }
+  ]
+}

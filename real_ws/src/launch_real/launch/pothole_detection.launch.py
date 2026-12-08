@@ -2,7 +2,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -11,7 +15,8 @@ from launch_ros.actions import Node
 def generate_launch_description():
     ground_dir = get_package_share_directory('ground')
 
-    params_file = LaunchConfiguration('params_file')
+    pothole_detector_params_file = LaunchConfiguration(
+        'pothole_detector_params_file')
     camera_x = LaunchConfiguration('camera_x')
     camera_y = LaunchConfiguration('camera_y')
     camera_z = LaunchConfiguration('camera_z')
@@ -37,23 +42,27 @@ def generate_launch_description():
         ],
     )
 
-    detector = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(
-                ground_dir,
-                'launch',
-                'pothole_detector.launch.py',
-            )
-        ),
-        launch_arguments={
-            'params_file': params_file,
+    detector = GroupAction(
+        scoped=True,
+        forwarding=False,
+        launch_configurations={
+            'params_file': pothole_detector_params_file,
             'use_sim_time': use_sim_time,
-        }.items(),
+        },
+        actions=[IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    ground_dir,
+                    'launch',
+                    'pothole_detector.launch.py',
+                )
+            ),
+        )],
     )
 
     return LaunchDescription([
         DeclareLaunchArgument(
-            'params_file',
+            'pothole_detector_params_file',
             default_value=os.path.join(
                 ground_dir,
                 'config',

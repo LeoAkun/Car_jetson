@@ -469,6 +469,28 @@ def test_sensor_false_latches_and_watchdog_continuously_brakes(monkeypatch):
                for message in published)
 
 
+def test_sensor_heartbeat_timeout_latches_and_brakes(monkeypatch):
+    converter, clock, published = _stateful_converter(
+        require_localization=False)
+    converter.sensors_ready_timeout_sec = 0.75
+    converter.sensors_ready_received_time = 10.0
+    converter.sensors_ready_start_time = 10.0
+    converter.sensors_ready_fault_latched = False
+    converter.sensors_ready_stop_latched = False
+    converter.autodrive_enabled = True
+    converter.vehicle_status_received_time = clock.now()
+    monkeypatch.setattr(
+        'cmdvel_2_ecu.convert.time.monotonic', lambda: 10.8)
+
+    CmdVelToEcu.watchdog_callback(converter)
+
+    assert converter.sensors_ready_fault_latched
+    assert converter.sensors_ready_stop_latched
+    assert len(published) == 1
+    assert published[0].motor == 0.0
+    assert published[0].brake
+
+
 def test_sensor_fault_does_not_auto_unlock_on_true(monkeypatch):
     converter, _clock, _published = _stateful_converter(
         require_localization=False)

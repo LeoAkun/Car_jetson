@@ -79,6 +79,7 @@ def make_manager():
     manager.nav2_max_startup_time = 150.0
     manager.health_failure_threshold = 3
     manager.shutdown_timeout = 0.0
+    manager.launch_sigint_grace_sec = 0.0
     manager.logger = FakeLogger()
     manager.get_logger = lambda: manager.logger
     manager.fault_pub = FakePublisher()

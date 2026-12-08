@@ -1,0 +1,13 @@
+{
+  "charging_dock.relative_control": true,
+  "charging_dock.relative_docking_node": true,
+  "charging_dock.relative_geometry": true,
+  "charging_dock.relative_lidar": true,
+  "charging_dock.wheel_speed_guard": true,
+  "charging_dock_standalone.feedback_odometry": true,
+  "charging_dock_standalone.runner": true,
+  "cmdvel_2_ecu.convert": true,
+  "charging_dock/config/relative_docking.yaml": true,
+  "charging_dock_standalone/config/hardware.yaml": true,
+  "charging_dock_standalone/launch/standalone_docking.launch.py": true
+}

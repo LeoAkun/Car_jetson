@@ -61,7 +61,14 @@ def generate_launch_description():
     # Create our own temporary YAML files that include substitutions
     param_substitutions = {
         'use_sim_time': use_sim_time,
-        'autostart': autostart}
+        'autostart': autostart,
+        'default_nav_to_pose_bt_xml': os.path.join(
+            get_package_share_directory('nav2'),
+            'config', 'general_nav_to_pose.xml'),
+        'default_nav_through_poses_bt_xml': os.path.join(
+            get_package_share_directory('nav2'),
+            'config', 'general_nav_through_poses.xml'),
+    }
 
     configured_params = ParameterFile(
         RewrittenYaml(

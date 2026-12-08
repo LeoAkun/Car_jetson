@@ -1,0 +1,57 @@
+{
+  "charging_dock.relative_control": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock/charging_dock/relative_control.py",
+    "sha256": "d385f5fed62e4de202935a8a0bc04a0dd76ac350c6c1386a739fcf5a32f45739",
+    "matches_prior": true
+  },
+  "charging_dock.relative_docking_node": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock/charging_dock/relative_docking_node.py",
+    "sha256": "abbfb512402dd9ffabeb0b457d01dddbb008970686cfa8917d3af3c5f35ed52b",
+    "matches_prior": true
+  },
+  "charging_dock.relative_geometry": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock/charging_dock/relative_geometry.py",
+    "sha256": "f94051ce4a59cb66ba23a7722dc305abfaff66ca841025ed66ff9da7023d1b2c",
+    "matches_prior": true
+  },
+  "charging_dock.relative_lidar": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock/charging_dock/relative_lidar.py",
+    "sha256": "c555bf7c397d37d73bfa52387974bef42a225bedf295198cae7395f8a434f502",
+    "matches_prior": true
+  },
+  "charging_dock.wheel_speed_guard": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock/charging_dock/wheel_speed_guard.py",
+    "sha256": "b68640291708e2eb6dba2405ee63b51546db70831c96e50dce1ba4ad3074c2d7",
+    "matches_prior": true
+  },
+  "charging_dock_standalone.feedback_odometry": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/charging_dock_standalone/feedback_odometry.py",
+    "sha256": "be016bf9cc69054a38194818c94b4604d736d39782f643c7f2ea80cdbd3edfc3",
+    "matches_prior": true
+  },
+  "charging_dock_standalone.runner": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/charging_dock_standalone/runner.py",
+    "sha256": "cf20ba417afd9272e73f4ebec79f60af5c6d5a26418aa46a09df85f6cb63d4fc",
+    "matches_prior": true
+  },
+  "cmdvel_2_ecu.convert": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/install/cmdvel_2_ecu/lib/python3.10/site-packages/cmdvel_2_ecu/convert.py",
+    "sha256": "f9bf628a48eb79b8fa648d1380e715222c363fbcaefa2aaeedf39bc709ec747a",
+    "matches_prior": true
+  },
+  "charging_dock/config/relative_docking.yaml": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/install/charging_dock/share/charging_dock/config/relative_docking.yaml",
+    "sha256": "2e354025755d8a4209bdbb5e0ae1b11a262ddb0d747de94f8653ea0ac78ac493",
+    "matches_prior": true
+  },
+  "charging_dock_standalone/config/hardware.yaml": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/config/hardware.yaml",
+    "sha256": "4827cc43239058ee8789964ddec3efda3c49332b6cb32e591a46e85708177861",
+    "matches_prior": true
+  },
+  "charging_dock_standalone/launch/standalone_docking.launch.py": {
+    "path": "/home/akun/workspace/Car_jetson/real_ws/src/charging_dock_standalone/launch/standalone_docking.launch.py",
+    "sha256": "956af8829533a43e5c14ab3c28bee321f189313973f26251d8a6e67522b3ee58",
+    "matches_prior": true
+  }
+}

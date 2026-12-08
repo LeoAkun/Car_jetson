@@ -638,15 +638,20 @@ ObstacleLayer::updateBounds(
   }
 
   if (total_points == 0 && !observations.empty()) {
-    RCLCPP_WARN_THROTTLE(
+    // A current empty PointCloud2 is the normal "no obstacle this frame"
+    // message used by optional perception layers.  Keep it observable at
+    // debug level without producing a warning every costmap cycle.
+    RCLCPP_DEBUG_THROTTLE(
       logger_, *(node_.lock()->get_clock()), 1000,
-      "    |- [观测告警] 标记观测存在，但经观测缓冲区过滤后点数为 0；"
-      "请检查观测源高度范围、量程与 TF。");
+      "    |- [观测状态] 收到空标记观测；当前帧没有障碍点。");
   } else if (total_points > 0 && marked_points == 0) {
-    RCLCPP_WARN_THROTTLE(
+    // An open scene can legitimately have all returns outside the configured
+    // obstacle range or map window.  Keep the counters available for focused
+    // diagnostics without emitting a warning once per costmap cycle.
+    RCLCPP_DEBUG_THROTTLE(
       logger_, *(node_.lock()->get_clock()), 1000,
-      "    |- [过滤告警] 收到 %zu 个雷达点，但没有点进入代价地图；"
-      "请检查障碍层高度、量程与地图范围。", total_points);
+      "    |- [过滤状态] 收到 %zu 个观测点，本周期没有点进入代价地图。",
+      total_points);
   } else if (total_points == 0) {
     RCLCPP_DEBUG_THROTTLE(
       logger_, *(node_.lock()->get_clock()), 1000,

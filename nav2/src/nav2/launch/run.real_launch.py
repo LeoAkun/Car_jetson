@@ -6,12 +6,12 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.actions import (
     DeclareLaunchArgument,
     EmitEvent,
+    GroupAction,
     RegisterEventHandler,
 )
 from launch.conditions import IfCondition
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
-from nav2_common.launch import RewrittenYaml
 from launch_ros.parameter_descriptions import ParameterValue
 
 
@@ -38,7 +38,7 @@ def generate_launch_description():
     map_yaml_path = launch.substitutions.LaunchConfiguration(
         'map', default=map_path)
     nav2_param_path = launch.substitutions.LaunchConfiguration(
-        'params_file', default=params_dir)
+        'nav2_params_file')
     use_rviz = launch.substitutions.LaunchConfiguration('use_rviz')
     use_costmap_cloud = launch.substitutions.LaunchConfiguration(
         'use_costmap_cloud')
@@ -46,7 +46,7 @@ def generate_launch_description():
     sensors_ready_timeout = launch.substitutions.LaunchConfiguration(
         'sensors_ready_timeout_sec')
     pothole_detector_params = launch.substitutions.LaunchConfiguration(
-        'pothole_detector_params')
+        'pothole_detector_params_file')
     pothole_bridge_params = launch.substitutions.LaunchConfiguration(
         'pothole_bridge_params')
     depth_camera_serial = launch.substitutions.LaunchConfiguration(
@@ -55,17 +55,6 @@ def generate_launch_description():
         'depth_module.depth_profile')
     docking_params = launch.substitutions.LaunchConfiguration(
         'relative_docking_params')
-    configured_params = RewrittenYaml(
-        source_file=nav2_param_path,
-        root_key='',
-        param_rewrites={
-            'default_nav_to_pose_bt_xml': os.path.join(
-                nav2_dir, 'config', 'general_nav_to_pose.xml'),
-            'default_nav_through_poses_bt_xml': os.path.join(
-                nav2_dir, 'config', 'general_nav_through_poses.xml'),
-        },
-        convert_types=True)
-
     # 三维点云转laserscan
     pointcloud2d_to_laser = launch_ros.actions.Node(
         package='pointcloud_to_laserscan',
@@ -134,8 +123,9 @@ def generate_launch_description():
                                              description='Use simulation (Gazebo) clock if true'),
         launch.actions.DeclareLaunchArgument('map', default_value=map_yaml_path,
                                              description='Full path to map file to load'),
-        launch.actions.DeclareLaunchArgument('params_file', default_value=nav2_param_path,
-                                             description='Full path to param file to load'),
+        launch.actions.DeclareLaunchArgument(
+            'nav2_params_file', default_value=params_dir,
+            description='Full path to the Navigation2 parameter file'),
         launch.actions.DeclareLaunchArgument('use_rviz', default_value='false',
                                              description='Start RViz for Nav2 visualization'),
         launch.actions.DeclareLaunchArgument(
@@ -145,7 +135,7 @@ def generate_launch_description():
                                              description='Nav2 logging level'),
         DeclareLaunchArgument('sensors_ready_timeout_sec'),
         DeclareLaunchArgument(
-            'pothole_detector_params',
+            'pothole_detector_params_file',
             default_value=os.path.join(
                 ground_dir, 'config', 'pothole_detector.yaml')),
         DeclareLaunchArgument(
@@ -163,28 +153,48 @@ def generate_launch_description():
 
         # Start perception with navigation. Its readiness controls only the
         # optional pothole costmap layers, never Navigation2 startup success.
-        launch.actions.IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(
-                launch_real_dir, 'launch', 'depth_perception.launch.py')),
-            launch_arguments={
+        GroupAction(
+            scoped=True,
+            forwarding=False,
+            launch_configurations={
                 'use_sim_time': use_sim_time,
                 'serial_no': depth_camera_serial,
                 'depth_module.depth_profile': depth_profile,
-                'params_file': pothole_detector_params,
+                'pothole_detector_params_file': pothole_detector_params,
                 'bridge_params_file': pothole_bridge_params,
-            }.items(),
+            },
+            actions=[launch.actions.IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(os.path.join(
+                    launch_real_dir, 'launch',
+                    'depth_perception.launch.py')),
+            )],
         ),
-        launch.actions.IncludeLaunchDescription(
-            # PythonLaunchDescriptionSource(
-            #     [nav2_bringup_dir, '/launch', '/bringup_launch.py']),
-            PythonLaunchDescriptionSource(
-                [nav2_bringup_dir, '/launch', '/bringup_launch_without_amcl.py']),
-            # 使用 Launch 参数替换原有参数
-            launch_arguments={
+        GroupAction(
+            scoped=True,
+            forwarding=False,
+            launch_configurations={
                 'map': map_yaml_path,
                 'use_sim_time': use_sim_time,
-                'params_file': configured_params,
-                'log_level': log_level}.items(),
+                'params_file': nav2_param_path,
+                'log_level': log_level,
+            },
+            actions=[launch.actions.IncludeLaunchDescription(
+                # PythonLaunchDescriptionSource(
+                #     [nav2_bringup_dir, '/launch', '/bringup_launch.py']),
+                PythonLaunchDescriptionSource([
+                    nav2_bringup_dir, '/launch',
+                    '/bringup_launch_without_amcl.py']),
+                # Refer only to names retained inside this isolated group.
+                launch_arguments={
+                    'map': launch.substitutions.LaunchConfiguration('map'),
+                    'use_sim_time': launch.substitutions.LaunchConfiguration(
+                        'use_sim_time'),
+                    'params_file': launch.substitutions.LaunchConfiguration(
+                        'params_file'),
+                    'log_level': launch.substitutions.LaunchConfiguration(
+                        'log_level'),
+                }.items(),
+            )],
         ),
         # A detector/bridge exit intentionally does not emit launch-wide
         # Shutdown. Pothole perception is optional; a stale ready heartbeat

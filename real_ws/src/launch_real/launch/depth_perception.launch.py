@@ -4,7 +4,11 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    GroupAction,
+    IncludeLaunchDescription,
+)
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -17,24 +21,33 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration('use_sim_time')
     serial_no = LaunchConfiguration('serial_no')
     depth_profile = LaunchConfiguration('depth_module.depth_profile')
-    params_file = LaunchConfiguration('params_file')
+    pothole_detector_params_file = LaunchConfiguration(
+        'pothole_detector_params_file')
     bridge_params_file = LaunchConfiguration('bridge_params_file')
 
-    camera = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(launch_dir, 'realsense.launch.py')),
-        launch_arguments={
+    camera = GroupAction(
+        scoped=True,
+        forwarding=False,
+        launch_configurations={
             'use_sim_time': use_sim_time,
             'serial_no': serial_no,
             'depth_module.depth_profile': depth_profile,
-        }.items())
-    detector = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(launch_dir, 'pothole_detection.launch.py')),
-        launch_arguments={
+        },
+        actions=[IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(launch_dir, 'realsense.launch.py')),
+        )])
+    detector = GroupAction(
+        scoped=True,
+        forwarding=False,
+        launch_configurations={
             'use_sim_time': use_sim_time,
-            'params_file': params_file,
-        }.items())
+            'pothole_detector_params_file': pothole_detector_params_file,
+        },
+        actions=[IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(launch_dir, 'pothole_detection.launch.py')),
+        )])
 
     ground_share = get_package_share_directory('ground')
     bridge = Node(
@@ -53,7 +66,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'depth_module.depth_profile', default_value='848x480x30'),
         DeclareLaunchArgument(
-            'params_file',
+            'pothole_detector_params_file',
             default_value=os.path.join(
                 ground_share, 'config', 'pothole_detector.yaml')),
         DeclareLaunchArgument(

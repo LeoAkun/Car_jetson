@@ -11,6 +11,7 @@ import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
@@ -45,7 +46,9 @@ class Harness:
             'nominal_dock_distance': distance})
         params['command_mux']['ros__parameters'].update({
             'local_frame': 'dock_odom', 'nav_topic': '/unused_nav'})
-        params['cmdvel_to_ecu'] = {'ros__parameters': {'cmd_vel_topic': '/cmd_vel_selected'}}
+        params['cmdvel_to_ecu'] = {'ros__parameters': {
+            'cmd_vel_topic': '/cmd_vel_selected',
+            'sensors_ready_timeout_sec': .75}}
         params['standalone_docking'] = {'ros__parameters': {'dry_run': dry_run}}
         params['docking_feedback_odometry'] = {'ros__parameters': {
             'zero_speed_wheel_fallback': zero_vehicle_speed}}
@@ -78,6 +81,13 @@ class Harness:
         self.imu_pub = self.hub.create_publisher(Imu, '/imu', 10)
         self.vehicle_pub = self.hub.create_publisher(VehicleStatus, '/vehicle_status', 10)
         self.scan_pub = self.hub.create_publisher(LaserScan, '/laser/scan_back', 10)
+        health_qos = QoSProfile(depth=1)
+        health_qos.reliability = ReliabilityPolicy.RELIABLE
+        health_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        self.localization_pub = self.hub.create_publisher(
+            String, '/lio_sam/map_odom_status', health_qos)
+        self.sensors_ready_pub = self.hub.create_publisher(
+            Bool, '/sensors_ready', 10)
         self.observations = []
         self.hub.create_subscription(DockObservation, '/charging_dock/observation',
                                      self.observations.append, 10)
@@ -93,6 +103,7 @@ class Harness:
         self.wheel_enabled = True
         self.wheel_feedback_override = None
         self.no_dock_returns = False
+        self.obstacle_return = False
         # These switches exercise the locked-final safety contract without
         # changing the vehicle/odometry feedback path.  The first keeps a
         # valid, fresh LaserScan stream while its finite FOV no longer covers
@@ -145,6 +156,8 @@ class Harness:
             vehicle.cur_speed = .2
             self.neutral_coast_samples.append((self.v, self.base.x))
         self.vehicle_pub.publish(vehicle)
+        self.localization_pub.publish(String(data='ACTIVE'))
+        self.sensors_ready_pub.publish(Bool(data=True))
         if self.imu_enabled:
             imu = Imu()
             imu.header.stamp, imu.header.frame_id = stamp, 'imu_link'
@@ -177,6 +190,13 @@ class Harness:
                 scan.ranges = (np.full(count, np.inf) if self.no_dock_returns else
                                np.where((distance > .06) & (abs(y) <= .125),
                                         distance, np.inf)).tolist()
+                if self.obstacle_return:
+                    # One non-target return just outside the stationary rear
+                    # shell and inside the current reverse stopping sweep.
+                    point = Pose2(-.455, .30).relative_to(self.sensor)
+                    index = round((math.atan2(point.y, point.x) - scan.angle_min)
+                                  / scan.angle_increment) % count
+                    scan.ranges[index] = math.hypot(point.x, point.y)
             self.scan_pub.publish(scan)
 
     def spin_until(self, condition, timeout=10.):
@@ -233,6 +253,39 @@ def test_local_feedback_and_live_scans_complete_actual_control_loop(make_harness
     assert abs(h.base.yaw) < math.radians(1)
 
 
+def test_standalone_obstacle_hold_stops_then_resumes_after_clear_scans(make_harness):
+    h = make_harness(dry_run=False, distance=1.40)
+    h.spin_until(lambda: h.dock.last_output is not None
+                 and h.dock.last_output.velocity < -.02, timeout=15.)
+    h.obstacle_return = True
+    h.spin_until(lambda: h.dock.core.state == 'OBSTACLE_HOLD')
+    assert h.runner.state == 'DOCKING'
+    assert h.dock.core.reason == 'swept_footprint_obstacle'
+    assert h.dock.last_output.velocity == 0.
+    h.spin_until(lambda: h.ecus[-1].motor == 0.)
+    assert h.ecus[-1].motor == 0.
+
+    until = time.monotonic() + .25
+    h.spin_until(lambda: time.monotonic() >= until)
+    assert h.dock.core.state == 'OBSTACLE_HOLD'
+    h.obstacle_return = False
+    clear_started = time.monotonic()
+    h.spin_until(lambda: h.dock.core.state != 'OBSTACLE_HOLD')
+    assert time.monotonic() - clear_started >= .45
+    assert h.runner.state == 'DOCKING'
+    assert h.dock.last_output.reason == 'obstacle_cleared_resume'
+    assert h.dock.last_output.velocity == 0.
+    h.spin_until(lambda: h.dock.last_output.velocity < 0.)
+    assert abs(h.dock.last_output.velocity) <= .006
+
+    client = h.hub.create_client(Trigger, '/standalone_docking/stop')
+    h.spin_until(client.service_is_ready)
+    future = client.call_async(Trigger.Request())
+    h.spin_until(future.done)
+    assert future.result().success
+    h.spin_until(lambda: h.runner.state == 'STOPPED')
+
+
 def test_zero_vehicle_speed_uses_wheels_beyond_p0_gate_to_complete_docking(make_harness):
     h = make_harness(dry_run=False, distance=.75, zero_vehicle_speed=True)
     h.spin_until(lambda: h.runner.state in ('DOCKED', 'FAILED'), timeout=30.)
@@ -273,12 +326,35 @@ def test_asymmetric_signed_wheels_keep_odometry_valid_and_reverse_control_runnin
     assert h.dock.last_output.velocity < 0.
 
 
+def test_persistent_wheel_speed_jumps_reach_existing_emergency_stop(make_harness):
+    h = make_harness(dry_run=False, zero_vehicle_speed=True, hold_position=True)
+    h.spin_until(lambda: h.odom.core.estimate is not None)
+    assert h.odom.core.estimate.speed == pytest.approx(0.)
+
+    # One corrupted frame is discarded; restoring the physical zero-speed
+    # feedback resumes odometry without latching the stop path.
+    h.wheel_feedback_override = (-.40, -.40)
+    h.spin_until(lambda: h.odom.core.reason == 'suspect_wheel_speed_jump')
+    assert not h.odom.core.failed
+    h.wheel_feedback_override = None
+    h.spin_until(lambda: h.odom.core.reason == 'valid')
+    assert not h.odom.core.failed
+    assert not any(h.emergency_stops)
+
+    # If the jump persists across three distinct CAN samples, the integrator
+    # fails closed and the existing emergency-stop publisher latches the mux.
+    h.wheel_feedback_override = (-.40, -.40)
+    h.spin_until(lambda: h.odom.core.reason == 'persistent_wheel_speed_jump')
+    assert h.odom.core.failed
+    h.spin_until(lambda: any(h.emergency_stops) and h.mux.stop_latched)
+
+
 def test_first_live_scan_alignment_stops_before_standalone_lock_confirmation(make_harness):
     # Keep the simulated vehicle parked to isolate scan noise from trajectory
     # corrections; fresh signed wheels, IMU, odometry and scans still run.
     h = make_harness(dry_run=False, distance=1., zero_vehicle_speed=True,
                      hold_position=True)
-    h.back_plate = Pose2(-1.057, .02)
+    h.back_plate = Pose2(-1.057, .04)
     states = []
     h.hub.create_subscription(String, '/charging_dock/state',
                               lambda msg: states.append(msg.data.split()[0]), 10)
@@ -286,6 +362,9 @@ def test_first_live_scan_alignment_stops_before_standalone_lock_confirmation(mak
                  and h.dock.last_output.velocity < 0., timeout=15.)
     assert h.runner.state == 'DOCKING'
     assert h.dock.get_parameter('lock_stop_on_first_alignment').value is True
+    assert h.dock.get_parameter('lock_alignment_lateral').value == pytest.approx(.03)
+    assert h.dock.get_parameter('lock_alignment_yaw').value == pytest.approx(
+        math.radians(1.5))
     assert h.dock.get_parameter('lock_alignment_duration').value == .5
     until = time.monotonic() + .65
     h.spin_until(lambda: time.monotonic() >= until)
@@ -312,7 +391,7 @@ def test_first_live_scan_alignment_stops_before_standalone_lock_confirmation(mak
     future = client.call_async(Trigger.Request())
     h.spin_until(future.done)
     assert future.result().success
-    h.spin_until(lambda: h.ecus[-1].motor == 0. and not h.ecus[-1].brake)
+    h.spin_until(lambda: h.ecus[-1].motor == 0. and h.ecus[-1].brake)
     assert h.runner.state == 'STOPPED'
 
 

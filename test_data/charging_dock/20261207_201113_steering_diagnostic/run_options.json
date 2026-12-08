@@ -1,0 +1,9 @@
+{
+  "requested": "one standalone live test; investigate steering oscillation; no tuning",
+  "control_context": "remote_exclusive",
+  "command_topic": "/cmd_vel_remote",
+  "dry_run": false,
+  "calibrated": true,
+  "auto_start": false,
+  "reuse_running_idle_launch_pid": 25604
+}

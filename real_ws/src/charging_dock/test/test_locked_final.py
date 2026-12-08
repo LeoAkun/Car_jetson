@@ -82,7 +82,7 @@ def verify_lock(core, t, base, dock=DOCK):
     pytest.fail('stable pose observations did not complete lock verification')
 
 
-def approach_without_alignment(core, dock=Pose2(DOCK.x, .006)):
+def approach_without_alignment(core, dock=Pose2(DOCK.x, .04)):
     """Reach the preset with a persistent error, without authorizing a stop."""
     base = Pose2()
     t = .6
@@ -102,7 +102,7 @@ def reject_stopped_alignment(core):
     t, base = approach_to_lock(core)
     for _ in range(20):
         t += .04
-        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .014)))
+        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .04)))
         assert core.locked_dock_pose_local is None
         if out.state != 'LOCK_VERIFY':
             assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
@@ -192,9 +192,9 @@ def test_one_unaligned_stationary_frame_does_not_abort_stable_pose_average():
     stationary_y = []
     for n in range(20):
         t += .04
-        # A single 9mm estimate exceeds the 5mm lock alignment gate, but is
-        # close enough to the other 2mm samples to remain geometrically stable.
-        y = .009 if n == 3 else .002
+        # A single 34mm estimate exceeds the 30mm lock alignment gate, but is
+        # close enough to the other 26mm samples to remain geometrically stable.
+        y = .034 if n == 3 else .026
         stationary_y.append(y)
         out = core.update(data(t, base=base, dock=Pose2(DOCK.x, y)))
         assert out.velocity == out.omega == 0.
@@ -209,7 +209,7 @@ def test_one_unaligned_stationary_frame_does_not_abort_stable_pose_average():
 
 
 def test_stable_unaligned_stop_resumes_live_correction_then_retries_when_aligned():
-    misaligned_dock = Pose2(DOCK.x, .014)
+    misaligned_dock = Pose2(DOCK.x, .04)
     core = start_approach()
     t, base = reject_stopped_alignment(core)
     assert core.locked_dock_pose_local is None
@@ -245,7 +245,7 @@ def test_noise_crossing_lock_alignment_gate_does_not_repeat_stop_requests():
     t, base = approach_without_alignment(core)
     for n in range(80):
         t += .04
-        noisy_dock = Pose2(DOCK.x, .006 if n % 2 else .004)
+        noisy_dock = Pose2(DOCK.x, .032 if n % 2 else .028)
         out = core.update(data(t, base=base, dock=noisy_dock, speed=-.025))
         assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
         assert out.velocity < 0.
@@ -256,19 +256,19 @@ def test_one_good_frame_does_not_stop_but_sustained_alignment_can_lock():
     core = start_approach()
     t, base = approach_without_alignment(core)
     t += .04
-    out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .003)))
+    out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .02)))
     assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
     assert out.velocity < 0.
 
     for n in range(20):
         t += .04
-        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .003)))
+        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .02)))
         if out.state == 'LOCK_VERIFY':
             assert n >= 11
             break
         assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
     assert out.state == 'LOCK_VERIFY'
-    verify_lock(core, t, base, dock=Pose2(DOCK.x, .003))
+    verify_lock(core, t, base, dock=Pose2(DOCK.x, .02))
     assert core.state == 'LOCKED_FINAL_APPROACH'
 
 
@@ -278,7 +278,7 @@ def test_first_aligned_frame_stops_before_stationary_lock_confirmation():
     t, base = approach_without_alignment(core)
 
     t += .04
-    out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .003)))
+    out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .02)))
     assert out.state == 'LOCK_VERIFY'
     assert out.reason == 'waiting_for_measured_stop_before_lock'
     assert out.velocity == out.omega == 0.
@@ -288,7 +288,7 @@ def test_first_aligned_frame_stops_before_stationary_lock_confirmation():
     # window is still required before odometry-only final approach is allowed.
     for _ in range(8):
         t += .04
-        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .003)))
+        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .02)))
         assert out.state == 'LOCK_VERIFY'
         assert core.locked_dock_pose_local is None
     verify_lock(core, t, base, dock=Pose2(DOCK.x, .003))
@@ -301,26 +301,61 @@ def test_first_alignment_stop_does_not_stop_on_an_unaligned_frame():
     t, base = approach_without_alignment(core)
     for _ in range(20):
         t += .04
-        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .006)))
+        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .031)))
         assert out.state in ('APPROACH', 'FINAL_APPROACH')
         assert out.velocity < 0.
     assert core.locked_dock_pose_local is None
+
+
+def test_lock_alignment_gate_is_inclusive_at_configured_boundaries():
+    core = RelativeDockingCore(DockConfig(calibrated=True, run_limit=2.8))
+    lateral = core.config.lock_alignment_lateral
+    yaw = core.config.lock_alignment_yaw
+    assert lateral == pytest.approx(.03)
+    assert yaw == pytest.approx(math.radians(1.5))
+    assert core._lock_alignment_ok(Pose2(0., lateral, yaw))
+    assert core._lock_alignment_ok(Pose2(0., -lateral, -yaw))
+    assert not core._lock_alignment_ok(Pose2(0., lateral + 1e-9, yaw))
+    assert not core._lock_alignment_ok(Pose2(0., lateral, yaw + 1e-9))
+
+
+@pytest.mark.parametrize('face_distance,expected_state', [
+    (1.05, 'LOCK_VERIFY'),
+    (1.050001, 'APPROACH'),
+])
+def test_lock_distance_gate_is_inclusive_at_1_05m(face_distance, expected_state):
+    core = start_approach(DockConfig(
+        calibrated=True, run_limit=2.8, lock_stop_on_first_alignment=True))
+    target_x = DOCK.x + face_distance
+    base, t = Pose2(), .64
+    while base.x - .01 > target_x:
+        base = Pose2(base.x - .01)
+        out = core.update(data(t, base=base, speed=-.025))
+        assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
+        t += .04
+    base = Pose2(target_x)
+    out = core.update(data(t, base=base, speed=-.025))
+    assert out.state == expected_state
+    if expected_state == 'LOCK_VERIFY':
+        assert out.velocity == out.omega == 0.
+    else:
+        assert out.velocity < 0.
 
 
 def test_lock_entry_hysteresis_requires_tighter_alignment_to_start_window():
     core = start_approach(DockConfig(calibrated=True, run_limit=2.8,
                                      lock_alignment_entry_ratio=.8))
     t, base = approach_without_alignment(core)
-    between_gates = Pose2(DOCK.x, .0045)
+    between_gates = Pose2(DOCK.x, .027)
     for _ in range(20):
         t += .04
         out = core.update(data(t, base=base, dock=between_gates))
         assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
 
-    # Start with margin, then preserve the original 5mm acceptance gate for
+    # Start with margin, then preserve the configured 30mm acceptance gate for
     # the complete window and the subsequent measured, stationary lock.
     t += .04
-    assert core.update(data(t, base=base, dock=Pose2(DOCK.x, .0038))).state != 'LOCK_VERIFY'
+    assert core.update(data(t, base=base, dock=Pose2(DOCK.x, .023))).state != 'LOCK_VERIFY'
     for n in range(20):
         t += .04
         out = core.update(data(t, base=base, dock=between_gates))
@@ -331,14 +366,14 @@ def test_lock_entry_hysteresis_requires_tighter_alignment_to_start_window():
     assert out.state == 'LOCK_VERIFY'
     verify_lock(core, t, base, dock=between_gates)
     assert core.state == 'LOCKED_FINAL_APPROACH'
-    assert core.locked_dock_pose_local.y == pytest.approx(.0045)
+    assert core.locked_dock_pose_local.y == pytest.approx(.027)
 
 
-def test_default_alignment_window_preserves_original_acceptance_tolerance():
+def test_default_alignment_window_preserves_configured_acceptance_tolerance():
     core = start_approach()
     assert core.config.lock_alignment_entry_ratio == 1.
     t, base = approach_without_alignment(core)
-    dock = Pose2(DOCK.x, .0045)
+    dock = Pose2(DOCK.x, .029)
     for n in range(20):
         t += .04
         out = core.update(data(t, base=base, dock=dock))
@@ -349,7 +384,7 @@ def test_default_alignment_window_preserves_original_acceptance_tolerance():
     assert out.state == 'LOCK_VERIFY'
     verify_lock(core, t, base, dock=dock)
     assert core.state == 'LOCKED_FINAL_APPROACH'
-    assert core.locked_dock_pose_local.y == pytest.approx(.0045)
+    assert core.locked_dock_pose_local.y == pytest.approx(.029)
 
 
 def test_repeated_fresh_observation_does_not_complete_alignment_entry_window():
@@ -503,12 +538,15 @@ def test_retry_alignment_gate_does_not_delay_external_stop_faults(change, reason
 
 
 def test_retry_alignment_gate_does_not_delay_required_lock_distance_failure():
-    core = start_approach()
+    # Keep the generic final-geometry guard outside this test's path so this
+    # case isolates the independent 0.60m lock deadline after a rejected stop.
+    core = start_approach(DockConfig(calibrated=True, run_limit=2.8,
+                                     lateral_tolerance=.04))
     t, base = reject_stopped_alignment(core)
     while -DOCK.relative_to(base).x > core.config.lock_required_by_distance:
         t += .04
         base = Pose2(base.x - .02)
-        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .006)))
+        out = core.update(data(t, base=base, dock=Pose2(DOCK.x, .031)))
         if out.state == 'STOPPING':
             break
         assert out.state in ('APPROACH', 'FINAL_APPROACH'), out
@@ -532,15 +570,27 @@ def test_alignment_entry_ratio_rejects_invalid_range_or_nonfinite_value(ratio):
         DockConfig(lock_alignment_entry_ratio=ratio)
 
 
-def test_locked_final_rejects_measured_speed_above_its_own_limit():
+def test_locked_final_has_no_additional_measured_speed_limit():
     core = start_approach()
     t, base = approach_to_lock(core)
     t = verify_lock(core, t, base)
 
-    # This is below the whole-run speed fault, but above the locked-final cap.
+    # This remains below the whole-run speed fault. The locked-final phase no
+    # longer adds a stricter measured-speed failure on top of that protection.
     out = core.update(data(t + .04, base=base, speed=-.05, observation=False))
+    assert out.state == 'LOCKED_FINAL_APPROACH'
+    assert out.reason == 'locked_target_confirmed'
+    assert out.velocity < 0.
+
+
+def test_locked_final_keeps_whole_run_measured_motion_limit():
+    core = start_approach()
+    t, base = approach_to_lock(core)
+    t = verify_lock(core, t, base)
+
+    out = core.update(data(t + .04, base=base, speed=-.11, observation=False))
     assert out.state == 'STOPPING'
-    assert out.reason == 'locked_final_speed_limit'
+    assert out.reason == 'actual_motion_limit'
     assert out.velocity == out.omega == 0.
 
 
